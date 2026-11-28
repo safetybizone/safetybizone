@@ -34,12 +34,14 @@ Security is enforced by the database itself (Postgres row-level security), not b
 | `migration-012-certificate-delete.sql` | Superadmin-only certificate delete with a reason, recorded in `admin_log`. |
 | `migration-013-organisation-delete.sql` | Test organisations: a superadmin can mark one as test and delete it, with its records and files, logged in `admin_log`. |
 | `migration-014-site-managers.sql` | Sites created by Safetybiz only; site managers; Pending setup status. |
+| `migration-015-field-fixes.sql` | Published or signed risk assessments keep their organisation and site; business types (mapped to topic library sectors) on sites. |
 | `rollback-release-a.sql` | Undoes migrations 013 and 014 (Release A). |
 | `backup-011.sql`, `rollback-011.sql`, `data-011-head-offices.sql` | Snapshot before 011, its rollback, and the one-off head office clean-up. |
 | `DEVELOPMENT_STATUS.md` | Current architecture, decisions and outstanding work. |
 | `functions/fsa/index.ts` | Edge function `fsa` that looks up food hygiene ratings (deploy with JWT verification on). |
 | `functions/companies-house/index.ts` | Edge function `companies-house` (Companies House lookups; needs the secret `CH_API_KEY`). |
 | `functions/invite-user/index.ts` | Edge function `invite-user` (invitation or sign-in link email to a person the caller may manage). |
+| `email-templates/` | Branded Supabase email templates (Invite, Magic link, Reset password) and `build.py` that generates them. Paste each into Supabase → Authentication → Emails → Templates. Their links open the app's Continue page, so email scanners can't use up one-time links. |
 | `seed.sql` | The Safetybiz starter library: 184 topics, 70 hazards, 317 controls. |
 | `topic-library.csv`, `registers.csv` | The library as spreadsheets, for review. |
 
@@ -48,7 +50,7 @@ Security is enforced by the database itself (Postgres row-level security), not b
 ### 1. Create the Supabase project
 1. Sign up at [supabase.com](https://supabase.com) and create a new project (choose the London region for UK data).
 2. Open **SQL Editor → New query**, paste the whole of `schema.sql` and press **Run**. If Supabase warns about tables without Row Level Security, choose **Run without RLS**: the script switches it on for every table further down.
-3. New query: paste `hardening.sql` and **Run**. Then do the same with `migration-002-hazard-sections.sql`, `migration-003-compliance-centre.sql`, `migration-004-roles-and-copy.sql`, `migration-005-food-hygiene.sql`, `migration-006-structure.sql`, `migration-007-service-jobs.sql`, `migration-008-ra-photos.sql`, `migration-009-permissions.sql`, `migration-010-companies-house.sql`, `migration-011-entities-and-sites.sql`, `migration-012-certificate-delete.sql`, `migration-013-organisation-delete.sql` and `migration-014-site-managers.sql`, in that order. Deploy the edge functions in `functions/fsa`, `functions/companies-house` and `functions/invite-user`, set up SMTP for emails (Authentication → Emails), and add your Companies House API key as the secret `CH_API_KEY`.
+3. New query: paste `hardening.sql` and **Run**. Then do the same with `migration-002-hazard-sections.sql`, `migration-003-compliance-centre.sql`, `migration-004-roles-and-copy.sql`, `migration-005-food-hygiene.sql`, `migration-006-structure.sql`, `migration-007-service-jobs.sql`, `migration-008-ra-photos.sql`, `migration-009-permissions.sql`, `migration-010-companies-house.sql`, `migration-011-entities-and-sites.sql`, `migration-012-certificate-delete.sql`, `migration-013-organisation-delete.sql`, `migration-014-site-managers.sql` and `migration-015-field-fixes.sql`, in that order. Deploy the edge functions in `functions/fsa`, `functions/companies-house` and `functions/invite-user`, set up SMTP for emails (Authentication → Emails) and paste the templates from `email-templates/`, and add your Companies House API key as the secret `CH_API_KEY`.
 4. New query again: paste `seed.sql` and **Run** to load the Safetybiz library.
 5. Add yourself as the first administrator (new query, change the email and name):
    ```sql
