@@ -59,20 +59,20 @@ const STATE = { 'In place': 'Yes — in place', Planned: 'No — not in place', 
 
 // m: { title, ref, client, site, siteAddress, description, people[], compliance[], hazards[{..., controls[], actions[]}], controls[] (general),
 //      init_l..res_s, assessor, accompanied_by, assessment_date, review_date, status, versionLabel, summary, approved_by, approved_at,
-//      approval_signature, actions[], acks[], audits[] }
+//      approval_signature, signoffs[] (manager sign-offs of version signoffVersion), actions[], acks[], audits[] }
 export async function assessmentPDF(m) {
   try {
     const doc = newDoc(), lg = await logo();
     const hz = m.hazards || [], comp = m.compliance || [], gen = m.controls || [];
     const cs = cmpScore(comp), ks = raScore(hz, gen);
     // no percentage score on risk assessments: flagged items and actions only
-    const flagged = cs.f + ks.f, complete = !!m.approved_at;
+    const flagged = cs.f + ks.f, so = m.signoffs || [], complete = !!m.approved_at || so.length > 0;
     const tbl = (opts) => { doc.autoTable({ margin: { left: M, right: M }, styles: { fontSize: 8.5, cellPadding: 2.2, textColor: INK, lineColor: LINE, lineWidth: 0.1 }, headStyles: { fillColor: TEAL, textColor: 255, fontStyle: 'bold' }, ...opts }); return doc.lastAutoTable.finalY; };
     const sectionBar = (y, title, right) => tbl({ startY: y, head: [[{ content: title, styles: { halign: 'left' } }, { content: right || '', styles: { halign: 'right' } }]], body: [], columnStyles: { 1: { cellWidth: 60 } } });
     // header
     doc.addImage(lg, 'PNG', M, 10, 44, 11.5);
     doc.setFillColor(...(complete ? MINT : OR)); doc.roundedRect(W - M - 30, 11, 30, 8, 2, 2, 'F');
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(255, 255, 255); doc.text(complete ? 'Complete' : 'Incomplete', W - M - 15, 16.3, { align: 'center' });
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(255, 255, 255); doc.text(so.length ? 'Signed off' : complete ? 'Complete' : 'Not signed off', W - M - 15, 16.3, { align: 'center' });
     doc.setTextColor(...INK); doc.setFont('helvetica', 'normal'); doc.setFontSize(19);
     const tl = doc.splitTextToSize(m.title || 'General Risk Assessment', W - 2 * M); doc.text(tl, M, 33);
     let y = 33 + tl.length * 7.5;
@@ -138,11 +138,21 @@ export async function assessmentPDF(m) {
     // summary and approval
     y = sectionBar(ensure(doc, y, 20), 'Summary', '');
     y = tbl({ startY: y, theme: 'plain', body: [[{ content: 'Comments', styles: { fontStyle: 'bold', cellWidth: 45 } }, m.summary || '—']] }) + 5;
-    y = sectionBar(ensure(doc, y, 45), 'Approval', complete ? 'Approved' : 'Not yet approved');
-    y = tbl({ startY: y, theme: 'plain', styles: { minCellHeight: 7 }, columnStyles: { 0: { fontStyle: 'bold', cellWidth: 55 } },
-      body: [['Approved by', m.approved_by || '—'], ['Date and time of approval', m.approved_at ? ft(m.approved_at) : '—'], ["Approver's signature", '']],
-      didParseCell: (d) => { if (d.section === 'body' && d.row.index === 2) d.cell.styles.minCellHeight = 22; },
-      didDrawCell: (d) => { if (d.section === 'body' && d.row.index === 2 && d.column.index === 1 && m.approval_signature && m.approval_signature.startsWith('data:image')) { try { doc.addImage(m.approval_signature, 'PNG', d.cell.x + 2, d.cell.y + 1, 55, 20); } catch (e) { /* skip */ } } } }) + 6;
+    // manager sign-off of a locked version (B2); an approval given before B2 is still printed
+    y = sectionBar(ensure(doc, y, 45), 'Manager sign-off', so.length ? `Version ${m.signoffVersion}` : 'Not signed off');
+    if (so.length) {
+      y = tbl({ startY: y, head: [['Name', 'Job title', 'Signed', 'Signature']], body: so.map((x) => [x.full_name, x.job_title || '—', ft(x.signed_at), '']), columnStyles: { 3: { cellWidth: 60 } },
+        didParseCell: (d) => { if (d.section === 'body') d.cell.styles.minCellHeight = 20; },
+        didDrawCell: (d) => { const sg = so[d.row.index]?.signature; if (d.section === 'body' && d.column.index === 3 && sg && sg.startsWith('data:image')) { try { doc.addImage(sg, 'PNG', d.cell.x + 2, d.cell.y + 1, 50, 17); } catch (e) { /* skip */ } } } }) + 2;
+      doc.setFontSize(8); doc.setTextColor(...MUTE); doc.text(`Signed off on version ${m.signoffVersion} as locked; staff acknowledgements are recorded separately below.`, M, y + 3); y += 8;
+    } else if (!m.approved_at) { doc.setFontSize(9); doc.setTextColor(...MUTE); doc.text('No manager sign-off recorded. A version is signed off after it is locked.', M, y + 5); y += 10; }
+    if (m.approved_at) {
+      y = sectionBar(ensure(doc, y, 45), 'Approval (earlier)', 'Approved');
+      y = tbl({ startY: y, theme: 'plain', styles: { minCellHeight: 7 }, columnStyles: { 0: { fontStyle: 'bold', cellWidth: 55 } },
+        body: [['Approved by', m.approved_by || '—'], ['Date and time of approval', ft(m.approved_at)], ["Approver's signature", '']],
+        didParseCell: (d) => { if (d.section === 'body' && d.row.index === 2) d.cell.styles.minCellHeight = 22; },
+        didDrawCell: (d) => { if (d.section === 'body' && d.row.index === 2 && d.column.index === 1 && m.approval_signature && m.approval_signature.startsWith('data:image')) { try { doc.addImage(m.approval_signature, 'PNG', d.cell.x + 2, d.cell.y + 1, 55, 20); } catch (e) { /* skip */ } } } }) + 6;
+    }
     // staff sign-offs
     y = ensure(doc, y, 30); y = sectionBar(y, 'Acknowledgement record', `${m.acks.length} signed`);
     if (!m.acks.length) { doc.setFontSize(9); doc.setTextColor(...MUTE); doc.text('No sign-offs recorded yet.', M, y + 5); }
