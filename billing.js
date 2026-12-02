@@ -32,7 +32,7 @@ async function rpc(fn, args, ok) {
 }
 
 // ---------- helpers ----------
-const money = (n) => (n == null || n === '' ? '—' : '£' + (+n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const money = (n) => (n == null || n === '' ? '—' : (+n < 0 ? '-£' : '£') + Math.abs(+n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const cName = (id) => byId('clients', id)?.name || 'Unknown organisation';
 const sName = (id) => byId('sites', id)?.name || '—';
 const svcName = (id) => byId('billing_services', id)?.name || 'No service';
@@ -42,7 +42,8 @@ const lineRef = (l) => (job(l) ? `<a href="#/service/${jid(l)}">${esc(job(l).cer
 const lineText = (l) => (l.description || svcName(l.service_id)) + (job(l) ? ` (${job(l).cert_no})` : '');
 const lines = (f) => rows('billing_lines').filter(f);
 const acctOf = (cid) => rows('billing_accounts').find((a) => a.client_id === cid);
-const invLines = (iid) => lines((l) => l.invoice_id === iid).sort((a, b) => sName(a.site_id).localeCompare(sName(b.site_id)) || svcName(a.service_id).localeCompare(svcName(b.service_id)));
+const isDisc = (l) => byId('billing_services', l.service_id)?.code === 'discount';
+const invLines = (iid) => lines((l) => l.invoice_id === iid).sort((a, b) => isDisc(a) - isDisc(b) || sName(a.site_id).localeCompare(sName(b.site_id)) || svcName(a.service_id).localeCompare(svcName(b.service_id)));
 const pays = (iid) => rows('invoice_payments').filter((p) => p.invoice_id === iid).sort((a, b) => a.paid_on.localeCompare(b.paid_on));
 const clientsOpts = (blank) => [['', blank]].concat(rows('clients').slice().sort((a, b) => a.name.localeCompare(b.name)).map((c) => [c.id, c.name]));
 const opt = (list, v) => list.map(([k, l]) => `<option value="${esc(k)}"${String(k) === String(v ?? '') ? ' selected' : ''}>${esc(l)}</option>`).join('');
@@ -58,7 +59,7 @@ function currentRate(cid, sid, on = today()) {
 const settingsReady = () => { const s = S.settings || {}; return !!(s.legal_name && s.address && s.bank_sort_code && s.bank_account_no && (!s.vat_registered || s.vat_number)); };
 const nextNo = () => (S.settings?.number_prefix || 'SB-') + String(S.settings?.next_number || 1).padStart(5, '0');
 export const billingCounts = () => (S.loaded ? { review: lines((l) => l.status === 'needs_review').length, overdue: rows('invoices').filter((i) => i.state === 'overdue').length } : {});
-const pdfLines = (iid) => invLines(iid).map((l) => ({ site: sName(l.site_id), description: lineText(l), completed_on: l.completed_on, qty: l.qty, unit_rate: l.unit_rate, amount: l.amount }));
+const pdfLines = (iid) => invLines(iid).map((l) => ({ site: l.site_id ? sName(l.site_id) : '', description: lineText(l), completed_on: l.completed_on, qty: l.qty, unit_rate: l.unit_rate, amount: l.amount }));
 const btnRow = (cancel, act, id, yes, extra = '') => `<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-act="close">${cancel}</button><button class="btn pri" data-act="${act}"${id ? ` data-id="${id}"` : ''}${extra}>${yes}</button></div>`;
 
 // ---------- views ----------
@@ -97,8 +98,8 @@ function vDrafts() {
 export function blInvoiceView(id) {
   if (!S.loaded) { loadBilling().then(() => window.__render()); return '<div class="page"><p class="muted">Loading…</p></div>'; }
   const i = byId('invoices', id); if (!i) return '<div class="page"><div class="empty"><h3>Invoice not found</h3><p class="muted"><a href="#/billing/invoices">Back to invoices</a></p></div></div>';
-  const ls = invLines(id), sites = new Set(ls.map((l) => l.site_id)), draft = i.status === 'draft', ps = pays(id), live = ps.filter((p) => !p.removed_at);
-  const acts = draft ? `<button class="btn" data-act="blLine" data-id="${id}">+ Add line</button><button class="btn pri" data-act="blApprove" data-id="${id}"${ls.length && settingsReady() ? '' : ' disabled'}>${i.number ? 'Approve again' : 'Approve and number'}</button>`
+  const ls = invLines(id), sites = new Set(ls.map((l) => l.site_id).filter(Boolean)), draft = i.status === 'draft', ps = pays(id), live = ps.filter((p) => !p.removed_at);
+  const acts = draft ? `<button class="btn" data-act="blLine" data-id="${id}">+ Add line</button><button class="btn" data-act="blDisc" data-id="${id}"${ls.length ? '' : ' disabled'}>Discount</button><button class="btn pri" data-act="blApprove" data-id="${id}"${ls.length && settingsReady() ? '' : ' disabled'}>${i.number ? 'Approve again' : 'Approve and number'}</button>`
     : i.status === 'approved' ? `${live.length ? '' : `<button class="btn" data-act="blReopen" data-id="${id}">Edit invoice</button>`}<button class="btn" data-act="blPdf" data-id="${id}">Download PDF</button><button class="btn${i.sent_at ? '' : ' pri'}" data-act="blEmail" data-id="${id}">${i.sent_at ? 'Email again' : 'Email to client'}</button>${+i.balance > 0 ? `<button class="btn${i.sent_at ? ' pri' : ''}" data-act="blPay" data-id="${id}">Record payment</button>` : ''}`
     : `<button class="btn" data-act="blPdf" data-id="${id}">Download PDF</button>`;
   const kind = i.invoice_group === 'consultancy' ? 'consultancy invoice' : 'invoice';
@@ -114,8 +115,8 @@ export function blInvoiceView(id) {
   ${facts}
   ${draft && !settingsReady() ? '<div class="panel" style="margin-bottom:16px">Safetybiz\'s invoice details aren\'t complete yet, so this draft can\'t be approved. A superadmin fills them in under <a href="#/billing/settings">Settings</a>.</div>' : ''}
   <div class="tw"><table class="stack"><thead><tr><th>Site</th><th>Service</th><th>Completed</th><th>Reference</th><th style="text-align:right">Qty</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th>${draft ? '<th></th>' : ''}</tr></thead><tbody>
-  ${ls.map((l) => `<tr><td data-l="Site"><b>${esc(sName(l.site_id))}</b></td><td data-l="Service">${esc(l.description || svcName(l.service_id))}${l.description ? `<br><span class="muted">${esc(svcName(l.service_id))}</span>` : ''}</td><td data-l="Completed">${fd(l.completed_on)}</td><td data-l="Reference">${lineRef(l)}</td>
-    <td data-l="Qty" style="text-align:right">${draft ? `<input type="number" min="0.01" step="any" value="${+l.qty}" data-bl="qty|${l.id}" style="width:80px;text-align:right">` : +l.qty}</td><td data-l="Rate" style="text-align:right">${money(l.unit_rate)}</td><td data-l="Amount" style="text-align:right"><b>${money(l.amount)}</b></td>
+  ${ls.map((l) => `<tr><td data-l="Site"><b>${l.site_id ? esc(sName(l.site_id)) : ''}</b></td><td data-l="Service">${esc(l.description || svcName(l.service_id))}${l.description ? `<br><span class="muted">${esc(svcName(l.service_id))}</span>` : ''}</td><td data-l="Completed">${fd(l.completed_on)}</td><td data-l="Reference">${lineRef(l)}</td>
+    <td data-l="Qty" style="text-align:right">${draft ? `<input type="number" min="0.01" step="any" value="${+l.qty}" data-bl="qty|${l.id}" style="width:80px;text-align:right">` : +l.qty}</td><td data-l="Rate" style="text-align:right;white-space:nowrap">${money(l.unit_rate)}</td><td data-l="Amount" style="text-align:right;white-space:nowrap"><b>${money(l.amount)}</b></td>
     ${draft ? `<td>${l.source === 'manual' ? `<button class="btn sm ghost" data-act="blLineDel" data-id="${l.id}">Remove</button>` : `<button class="btn sm ghost" data-act="blHold" data-id="${l.id}">Take out</button>`}</td>` : ''}</tr>`).join('')}
   <tr><td colspan="6" style="text-align:right">Subtotal</td><td style="text-align:right"><b>${money(i.subtotal)}</b></td>${span}</tr>${vatRows}</tbody></table></div>
   ${draft ? `<p class="hint">Use <b>+ Add line</b> for anything else to bill on this invoice, such as items supplied. ${i.number ? `This is invoice ${esc(i.number)} being edited. Approving again keeps its number and dates and locks it.${i.sent_at ? ' The client already has the earlier version: email them the corrected one after approving.' : ''}` : `Approving gives the invoice the next number (${esc(nextNo())}) and locks it.`} A line taken out goes back to <a href="#/billing/work">To bill</a>.</p>` : ''}
@@ -146,7 +147,7 @@ function vRates() {
   const pick = `<div class="row" style="margin-bottom:12px"><select data-blui="client" style="max-width:340px">${opt(clientsOpts('Choose an organisation…'), cid)}</select></div>`;
   const services = rows('billing_services').slice().sort((a, b) => a.name.localeCompare(b.name));
   const svcPanel = `<div class="panel" style="margin-top:16px"><div class="sect" style="margin:0 0 8px"><div><h3 style="font-size:16px">Services and items</h3><p class="hint" style="margin:0">What Safetybiz bills for: services (portal job types are linked, so issued jobs pick the right one) and items supplied to stores, such as a new fire extinguisher. An item's list price is used when an organisation has no agreed price for it.</p></div><div class="row"><button class="btn sm" data-act="blSvcAdd" data-k="service">+ Add service</button><button class="btn sm" data-act="blSvcAdd" data-k="item">+ Add item</button></div></div>
-    <div class="tw"><table class="mini"><tbody>${services.map((s) => `<tr><td><b>${esc(s.name)}</b></td><td>${s.kind === 'item' ? '<span class="tag k-brand">Item</span>' : '<span class="tag">Service</span>'}</td><td class="muted">per ${esc(s.unit)}</td><td class="muted">${s.kind === 'item' ? (s.default_price != null ? 'List price ' + money(s.default_price) : 'No list price') : s.job_type ? 'Portal job: ' + esc(s.job_type.toUpperCase()) + (s.included_qty ? ` · covers up to ${s.included_qty} items` : '') : services.some((x) => x.extra_service_id === s.id) ? 'Added automatically for items over ' + services.find((x) => x.extra_service_id === s.id).included_qty : 'Added in portal'}</td><td>${s.kind === 'item' ? `<button class="btn sm ghost" data-act="blSvcEdit" data-id="${s.id}">Edit</button>` : ''}${s.active ? '' : '<span class="tag">Not in use</span>'}</td></tr>`).join('')}</tbody></table></div></div>`;
+    <div class="tw"><table class="mini"><tbody>${services.filter((s) => s.code !== 'discount').map((s) => `<tr><td><b>${esc(s.name)}</b></td><td>${s.kind === 'item' ? '<span class="tag k-brand">Item</span>' : '<span class="tag">Service</span>'}</td><td class="muted">per ${esc(s.unit)}</td><td class="muted">${s.kind === 'item' ? (s.default_price != null ? 'List price ' + money(s.default_price) : 'No list price') : s.job_type ? 'Portal job: ' + esc(s.job_type.toUpperCase()) + (s.included_qty ? ` · covers up to ${s.included_qty} items` : '') : services.some((x) => x.extra_service_id === s.id) ? 'Added automatically for items over ' + services.find((x) => x.extra_service_id === s.id).included_qty : 'Added in portal'}</td><td>${s.kind === 'item' ? `<button class="btn sm ghost" data-act="blSvcEdit" data-id="${s.id}">Edit</button>` : ''}${s.active ? '' : '<span class="tag">Not in use</span>'}</td></tr>`).join('')}</tbody></table></div></div>`;
   if (!cid) return pick + '<div class="empty"><h3>Choose an organisation</h3><p class="muted">Every organisation has its own rate card: its own agreed price for each service.</p></div>' + svcPanel;
   const acct = acctOf(cid) || {}, rc = rows('rate_cards').filter((r) => r.client_id === cid), cl = byId('clients', cid) || {};
   return `${pick}<div class="sect"><div><h2>${esc(cName(cid))} rate card</h2><p class="hint">This organisation's own prices, before VAT. A new rate applies to work completed from its start date; work already recorded keeps the rate it was given.</p></div><button class="btn pri" data-act="blRate" data-c="${cid}">+ Set a rate</button></div>
@@ -203,6 +204,26 @@ function lineModal(i) {
   <label>Quantity<input id="bw-q" type="number" min="0.01" step="any" value="1"></label>
   <label>Charge per unit (£)<input id="bw-r" type="number" min="0" step="0.01"></label>
   <label class="full">Description <span class="muted">(shown on the invoice)</span><input id="bw-t" placeholder="e.g. New 6 litre foam extinguisher"></label></div>${btnRow('Cancel', 'blLineSave', i.id, 'Add line')}`);
+}
+function discModal(i) {
+  openModal(`<h3>Add a discount</h3><p class="hint" style="margin-top:0">Taken off this draft invoice${i.invoice_group === 'consultancy' ? ' (consultancy)' : ''} for ${esc(cName(i.client_id))}. The subtotal now is ${money(i.subtotal)}, before VAT.</p><div class="g2">
+  <label>Discount as<select id="dc-k"><option value="pct">% of the subtotal</option><option value="gbp">£ amount</option></select></label>
+  <label>How much<input id="dc-v" type="number" min="0.01" step="0.01" placeholder="e.g. 10"></label>
+  <label class="full">Description <span class="muted">(shown on the invoice)</span><input id="dc-t" placeholder="Discount"></label></div>
+  <p class="hint">A % discount is worked out on today's subtotal. If you change the lines afterwards, remove the discount and add it again.</p>${btnRow('Cancel', 'blDiscSave', i.id, 'Add discount')}`);
+}
+async function discSave(iid) {
+  const i = byId('invoices', iid), k = $('#dc-k').value, v = +$('#dc-v').value, t = $('#dc-t').value.trim();
+  const ds = rows('billing_services').find((s) => s.code === 'discount');
+  if (!ds) return toast('Discounts are not set up yet', true);
+  if (!(v > 0) || (k === 'pct' && v > 100)) return toast(k === 'pct' ? 'Enter a percentage between 0 and 100' : 'Enter the amount to take off', true);
+  const amt = k === 'pct' ? Math.round(+i.subtotal * v) / 100 : Math.round(v * 100) / 100;
+  if (!(amt > 0)) return toast('That discount works out at £0', true);
+  if (amt > +i.subtotal) return toast(`That is more than the subtotal (${money(i.subtotal)})`, true);
+  const desc = (t || 'Discount') + (k === 'pct' ? ` (${v}%)` : '');
+  closeModal();
+  const { error } = await sb.from('billing_lines').insert({ client_id: i.client_id, site_id: null, service_id: ds.id, source: 'manual', completed_on: i.work_date, qty: 1, unit_rate: -amt, description: desc, invoice_id: iid });
+  if (error) return toast(niceError(error), true); toast(`Discount of ${money(amt)} added`); reload();
 }
 async function lineSave(iid) {
   const i = byId('invoices', iid), s = $('#bw-s').value, v = $('#bw-v').value, d = $('#bw-d').value, q = +$('#bw-q').value, r = $('#bw-r').value, desc = $('#bw-t').value.trim() || null;
@@ -339,6 +360,8 @@ export async function blClick(d, btn) {
     case 'blBuild': btn.disabled = true; await rpc('build_billing_drafts', {}, (n) => (n ? `${n} line${n === 1 ? '' : 's'} added to draft invoices` : 'Nothing new to add')); location.hash = '#/billing/drafts'; return true;
     case 'blLine': lineModal(i); return true;
     case 'blLineSave': await lineSave(d.id); return true;
+    case 'blDisc': discModal(i); return true;
+    case 'blDiscSave': await discSave(d.id); return true;
     case 'blLineDel': if (await confirmBox('Remove this line from the draft invoice?', 'Remove')) { const { error } = await sb.from('billing_lines').delete().eq('id', d.id); if (error) toast(niceError(error), true); else toast('Line removed'); await reload(); } return true;
     case 'blHold': if (await confirmBox('Take this line off the draft invoice? It goes back to To bill for review.', 'Take out')) await upLine({ invoice_id: null, status: 'needs_review', review_reason: 'Taken out of a draft' }, 'Taken out'); return true;
     case 'blReopen': { const i = byId('invoices', d.id); reasonModal(`Edit invoice ${esc(i.number)}`, `It goes back to draft with the same number, so you can change, add or take out lines, then approve it again.${i.sent_at ? ' The client already has it: email the corrected one after approving.' : ''}`, 'Reason for the change', 'blReopenSave', d.id, 'Edit invoice'); return true; }

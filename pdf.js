@@ -188,7 +188,7 @@ export async function signOffsPDF({ title, subtitle, acks }) {
 // Safetybiz details (inv.seller), bill-to, lines, VAT and totals, so a reprint always matches the original.
 // mode 'save' downloads it; 'base64' returns the file for the invoice email.
 export function invoicePDF(inv, lines, mode = 'save') {
-  const doc = newDoc(), s = inv.seller || {}, gbp = (n) => '£' + (+n || 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const doc = newDoc(), s = inv.seller || {}, gbp = (n) => (+n < 0 ? '-£' : '£') + Math.abs(+n || 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   doc.addImage(LOGO, 'PNG', M, 10, 44, 11.5);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.setTextColor(...INK); doc.text(inv.status === 'cancelled' ? 'INVOICE (CANCELLED)' : 'INVOICE', W - M, 19, { align: 'right' });
   if (inv.invoice_group === 'consultancy') { doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(...MUTE); doc.text('Consultancy', W - M, 23.5, { align: 'right' }); }
