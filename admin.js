@@ -160,15 +160,15 @@ async function leSave() {
 export async function loadAdmin(me) {
   S.me = me; window.__me = me;
   const ackCols = 'id,assessment_id,version,user_id,email,full_name,job_title,method,site_id,statement,acknowledged_at';
-  const [clients, sites, invites, profiles, hreg, creg, hrc, ras, hz, ctl, acts, audits, pubs, acks, topics, thz, tct, cdt, sdocs, fhist, units, svjobs, ents, sbrands, smgrs] = await Promise.all([
+  const [clients, sites, invites, profiles, hreg, creg, hrc, ras, hz, ctl, acts, audits, pubs, acks, topics, thz, tct, cdt, sdocs, fhist, units, svjobs, ents, sbrands, smgrs, btypes] = await Promise.all([
     fetchAll('clients'), fetchAll('sites'), fetchAll('portal_invites'), fetchAll('profiles'), fetchAll('hazard_register'), fetchAll('control_register'),
     fetchAll('hazard_register_controls'), fetchAll('assessments'), fetchAll('assessment_hazards'), fetchAll('assessment_controls'), fetchAll('actions'),
     fetchAll('audits'), fetchAll('published_assessments', 'id,assessment_id,client_id,site_id,version,note,published_at,published_by'), fetchAll('acknowledgements', ackCols),
     fetchAll('topic_library'), fetchAll('topic_hazards'), fetchAll('topic_controls'), fetchAll('compliance_doc_types'), fetchAll('site_documents'),
-    fetchAll('site_fhrs_history'), fetchAll('org_units'), fetchAll('service_jobs'), fetchAll('legal_entities'), fetchAll('site_brands'), fetchAll('site_managers', 'site_id,invite_id,created_at'),
+    fetchAll('site_fhrs_history'), fetchAll('org_units'), fetchAll('service_jobs'), fetchAll('legal_entities'), fetchAll('site_brands'), fetchAll('site_managers', 'site_id,invite_id,created_at'), fetchAll('business_types'),
   ]);
   Object.assign(D, { clients, sites, portal_invites: invites, profiles, hazard_register: hreg, control_register: creg, hazard_register_controls: hrc, assessments: ras,
-    assessment_hazards: hz, assessment_controls: ctl, actions: acts, audits, published_assessments: pubs, acknowledgements: acks, topic_library: topics, topic_hazards: thz, topic_controls: tct, compliance_doc_types: cdt, site_documents: sdocs, site_fhrs_history: fhist, org_units: units, service_jobs: svjobs, legal_entities: ents, site_brands: sbrands, site_managers: smgrs });
+    assessment_hazards: hz, assessment_controls: ctl, actions: acts, audits, published_assessments: pubs, acknowledgements: acks, topic_library: topics, topic_hazards: thz, topic_controls: tct, compliance_doc_types: cdt, site_documents: sdocs, site_fhrs_history: fhist, org_units: units, service_jobs: svjobs, legal_entities: ents, site_brands: sbrands, site_managers: smgrs, business_types: btypes });
   if (S.asCo) viewAs(S.asCo);
 }
 // Keep only one company's records in memory (Open as company).
@@ -193,6 +193,8 @@ const raHz = (aid) => rows('assessment_hazards').filter((h) => h.assessment_id =
 const raCtl = (aid) => rows('assessment_controls').filter((c) => c.assessment_id === aid).sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at));
 const raActs = (aid) => rows('actions').filter((x) => x.assessment_id === aid);
 const raAcks = (aid) => rows('acknowledgements').filter((x) => x.assessment_id === aid).sort((a, b) => b.acknowledged_at.localeCompare(a.acknowledged_at));
+// Published or signed assessments keep their organisation and site (also enforced by the database).
+const raLocked = (a) => a.published_version > 0 || rows('published_assessments').some((p) => p.assessment_id === a.id) || rows('acknowledgements').some((k) => k.assessment_id === a.id);
 const raPubs = (aid) => rows('published_assessments').filter((x) => x.assessment_id === aid).sort((a, b) => b.version - a.version);
 const live = () => rows('assessments').filter((a) => a.status !== 'Archived');
 const person = (id) => { const p = byId('profiles', id); return p ? p.full_name || p.email : id ? 'Someone' : 'System'; };
@@ -444,7 +446,7 @@ function peoplePanel(id) {
 // The form edits a draft (S.sf) and saves on Save, so nothing is half-saved on a phone.
 // Certificates, service records, assessments, actions or sign-offs: such a site is archived, never deleted (also enforced by the database).
 const hasHistory = (sid) => ['site_documents', 'service_jobs', 'assessments', 'actions', 'acknowledgements'].some((t) => rows(t).some((r) => r.site_id === sid));
-const SF_KEYS = ['name', 'trading_name', 'address', 'legal_entity_id', 'business_activity', 'site_contact', 'contact_email', 'phone', 'region_id', 'status'];
+const SF_KEYS = ['name', 'trading_name', 'address', 'legal_entity_id', 'business_type_id', 'site_contact', 'contact_email', 'phone', 'region_id', 'status'];
 function vSite(id, cidNew) {
   const isNew = id === 'new', s = isNew ? null : byId('sites', id), cid = isNew ? (CO() ? myCo() : cidNew) : s?.client_id;
   if (!isNew && !s) return `<div class="page">${empty('Site not found', '')}</div>`;
@@ -462,7 +464,7 @@ function vSite(id, cidNew) {
   ${inp('name', 'Site name')}${inp('trading_name', 'Trading name (if different)')}
   <label class="full">Physical address<textarea id="sf-address" data-sf="address" style="min-height:52px">${esc(f.address)}</textarea></label>
   <label>Legal entity<select id="sf-legal_entity_id" data-sf="legal_entity_id"><option value="">Not set</option>${ents.map((e) => `<option value="${e.id}"${f.legal_entity_id === e.id ? ' selected' : ''}>${esc(e.name)} — ${entLine(e)}</option>`).join('')}<option value="__new">+ Add a legal entity…</option></select></label>
-  ${inp('business_activity', 'Business activity', 'text')}
+  <label>Business type<select id="sf-business_type_id" data-sf="business_type_id"><option value="">Choose…</option>${rows('business_types').filter((b) => b.active || b.id === f.business_type_id).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name)).map((b) => `<option value="${b.id}"${f.business_type_id === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>${!isNew && s.business_activity ? `<span class="hint">Previously recorded: ${esc(s.business_activity)}</span>` : ''}</label>
   ${inp('site_contact', 'Site contact (day to day)')}${inp('contact_email', 'Site contact email', 'email')}${inp('phone', 'Phone')}
   <label>Status<select id="sf-status" data-sf="status">${['Pending setup', 'Open', 'Temporarily closed', 'Archived'].map((v) => `<option${f.status === v ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
   ${brands.length ? `<div class="full"><label>Brands at this site (optional, any number)</label><div class="row" style="margin-top:6px">${brands.map((b) => `<label class="chk" style="border:1px solid var(--line);border-radius:20px;padding:5px 11px"><input type="checkbox" data-sf="brand" value="${b.id}"${f.brands.includes(b.id) ? ' checked' : ''}> ${esc(b.name)}</label>`).join('')}</div></div>` : ''}
@@ -543,9 +545,16 @@ function vRAs() {
   <div class="sect"><h2>${list.length} risk assessment${list.length === 1 ? '' : 's'}</h2></div>
   ${list.length ? raTable(list) : empty(rows('assessments').length ? 'Nothing matches' : 'No risk assessments yet', rows('clients').length ? 'Create one for a client site, then pick hazards and controls from your registers.' : 'Onboard a client first.', rows('clients').length ? '<button class="btn pri" data-act="newRA">+ Create risk assessment</button>' : '<button class="btn pri" data-act="onboard">+ Onboard client</button>')}</div>`;
 }
-function topicOptions(sel) {
+// Business type of a site (configurable list; each type maps to a topic library sector).
+const siteType = (sid) => byId('business_types', byId('sites', sid)?.business_type_id);
+const btTopics = (bt) => (bt?.sector ? rows('topic_library').filter((t) => t.active && t.sector === bt.sector) : []);
+const btIds = (bt, tbl, key) => new Set(rows(tbl).filter((l) => btTopics(bt).some((t) => t.id === l.topic_id)).map((l) => l[key]));
+// Topics for the site's business type are suggested first; every topic stays available and everything is editable afterwards.
+function topicOptions(sel, bt) {
   const g = {}; rows('topic_library').filter((t) => t.active).forEach((t) => (g[t.sector] ||= []).push(t));
-  return Object.keys(g).sort().map((s) => `<optgroup label="Topic library — ${esc(s)}">${g[s].sort((a, b) => a.title.localeCompare(b.title)).map((t) => `<option value="t:${t.id}"${t.id === sel ? ' selected' : ''}>${esc(t.title)}</option>`).join('')}</optgroup>`).join('');
+  const og = (label, list) => `<optgroup label="${esc(label)}">${list.sort((a, b) => a.title.localeCompare(b.title)).map((t) => `<option value="t:${t.id}"${t.id === sel ? ' selected' : ''}>${esc(t.title)}</option>`).join('')}</optgroup>`;
+  const sug = bt?.sector && g[bt.sector] ? og(`★ Suggested for ${bt.name}`, g[bt.sector]) : '';
+  return sug + Object.keys(g).sort().filter((x) => !sug || x !== bt.sector).map((x) => og(`Topic library — ${x}`, g[x])).join('');
 }
 function newRAModal(clientId, topicId) {
   if (!rows('clients').length) return onboardModal();
@@ -553,12 +562,17 @@ function newRAModal(clientId, topicId) {
   openModal(`<h3>Create risk assessment</h3><div class="g2"><label class="full">Name<input id="nr-t" placeholder="e.g. In house maintenance"></label>
   <label>Client<select id="nr-c">${rows('clients').map((c) => `<option value="${c.id}"${c.id === cid ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
   <label>Site<select id="nr-s">${siteOrBrandOpts(cid)}</select></label>
-  <label class="full">Start from<select id="nr-from"><option value="">A blank assessment</option>${topicOptions(topicId)}<optgroup label="Copy an existing assessment">${[...rows('assessments')].sort((a, b) => (a.title || '').localeCompare(b.title || '')).map((a) => `<option value="a:${a.id}">${esc(a.title || 'Untitled')} (${esc(cName(a.client_id))} · ${esc(sName(a.site_id))})</option>`).join('')}</optgroup></select></label></div>
-  <p class="hint">A topic brings in its description, people exposed, hazards, controls and ratings for you to adjust. Copying an assessment does the same, without actions, audits or sign-offs.</p>
+  <label class="full">Start from<select id="nr-from"></select></label></div>
+  <p class="hint" id="nr-hint"></p>
   <div class="ft"><button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="newRASave">Create</button></div>`);
+  const fromOpts = () => { const cur = $('#nr-from').value || (topicId ? 't:' + topicId : ''), bt = siteType($('#nr-s').value);
+    $('#nr-from').innerHTML = `<option value="">A blank assessment</option>${topicOptions(cur.startsWith('t:') ? cur.slice(2) : '', bt)}<optgroup label="Copy an existing assessment">${[...rows('assessments')].sort((a, b) => (a.title || '').localeCompare(b.title || '')).map((a) => `<option value="a:${a.id}"${cur === 'a:' + a.id ? ' selected' : ''}>${esc(a.title || 'Untitled')} (${esc(cName(a.client_id))} · ${esc(raWhere(a))})</option>`).join('')}</optgroup>`;
+    $('#nr-hint').innerHTML = `${bt?.sector ? `Topics for <b>${esc(bt.name)}</b> are suggested first. ` : ''}A topic brings in its description, people exposed, hazards, controls and ratings for you to review and adjust. Copying an assessment does the same, without actions, audits or sign-offs.`; };
+  fromOpts();
   $('#nr-from').onchange = (e) => { const v = e.target.value; if (!$('#nr-t').value.trim() && v.startsWith('t:')) $('#nr-t').value = byId('topic_library', v.slice(2))?.title || ''; };
   if (topicId) $('#nr-t').value = byId('topic_library', topicId)?.title || '';
-  $('#nr-c').onchange = (e) => { $('#nr-s').innerHTML = siteOrBrandOpts(e.target.value); };
+  $('#nr-c').onchange = (e) => { $('#nr-s').innerHTML = siteOrBrandOpts(e.target.value); fromOpts(); };
+  $('#nr-s').onchange = fromOpts;
 }
 // Only Safetybiz creates masters (organisation-wide or for a brand); organisations create site assessments.
 function siteOrBrandOpts(cid) {
@@ -609,7 +623,7 @@ function vRA(id, tab) {
 function tDetails(a) {
   const id = a.id, ppl = a.people_exposed || [], extra = ppl.filter((p) => !PEOPLE.includes(p));
   return `<div class="panel"><div class="g2">${field(`assessments|${id}|title`, a.title, 'Name of the risk assessment', 'text', ' class="full"')}
-  ${a.is_master ? `<label>Client<input value="${esc(cName(a.client_id))}" disabled></label><label>Applies to<input value="${esc(raWhere(a))}" disabled></label>` : sel(`assessments|${id}|client_id`, a.client_id, rows('clients').map((c) => [c.id, c.name]), 'Client') + sel(`assessments|${id}|site_id`, a.site_id, clientSites(a.client_id).map((s) => [s.id, s.name]), 'Site')}
+  ${a.is_master || raLocked(a) ? `<label>Client<input value="${esc(cName(a.client_id))}" disabled></label><label>${a.is_master ? 'Applies to' : 'Site'}<input value="${esc(raWhere(a))}" disabled></label>${a.is_master ? '' : `<p class="hint full" style="margin:-4px 0 0">Published or signed, so its organisation and site are fixed and its history is kept. To use it elsewhere, <a href="#" data-act="dupRA" data-id="${id}">copy it to the other site</a>${a.status === 'Archived' ? '.' : ', then set this one\'s Status to Archived.'}</p>`}` : sel(`assessments|${id}|client_id`, a.client_id, rows('clients').map((c) => [c.id, c.name]), 'Client') + sel(`assessments|${id}|site_id`, a.site_id, clientSites(a.client_id).filter((s) => isOpen(s) || s.id === a.site_id).map((s) => [s.id, s.name]), 'Site')}
   ${area(`assessments|${id}|description`, a.description, 'Description — what this assessment covers', ' class="full"')}
   <div class="full"><label>People exposed</label><div class="row" style="margin-top:6px">${PEOPLE.concat(extra).map((p) => `<label class="chk" style="border:1px solid var(--line);border-radius:20px;padding:6px 12px;background:${ppl.includes(p) ? 'var(--soft)' : '#fff'}"><input type="checkbox" data-act="ppl" data-v="${esc(p)}"${ppl.includes(p) ? ' checked' : ''}> ${esc(p)}</label>`).join('')}
   <input id="ppl-new" placeholder="Add other…" style="width:180px"><button class="btn sm" data-act="pplAdd">Add</button></div></div>
@@ -769,7 +783,8 @@ function pickModal(kind, a, hid) {
   const isHz = kind === 'hz', h = hid ? byId('assessment_hazards', hid) : null, reg = rows(isHz ? 'hazard_register' : 'control_register').filter((r) => r.active);
   const have = new Set((isHz ? raHz(a.id) : hzCtl(a.id, hid)).map((x) => x.register_id));
   const sugIds = new Set(!isHz && h?.register_id ? rows('hazard_register_controls').filter((l) => l.hazard_id === h.register_id).map((l) => l.control_id) : []);
-  const groups = {}; reg.forEach((r) => (groups[isHz ? r.category : sugIds.has(r.id) ? ' Suggested for this hazard' : r.type] ||= []).push(r));
+  const bt = siteType(a.site_id), btSet = bt?.sector ? btIds(bt, isHz ? 'topic_hazards' : 'topic_controls', isHz ? 'hazard_id' : 'control_id') : new Set();
+  const groups = {}; reg.forEach((r) => (groups[sugIds.has(r.id) ? '  Suggested for this hazard' : btSet.has(r.id) ? ` Common for ${bt.name}` : isHz ? r.category : r.type] ||= []).push(r));
   openModal(`<h3>${isHz ? 'Add hazards from the hazard register' : `Choose controls${h ? ` for “${esc(h.title || 'this hazard')}”` : ' (general)'}`}</h3><input id="pk-q" type="search" placeholder="Search…" style="margin-bottom:10px">
   <div class="pick" id="pk-list">${Object.keys(groups).sort().map((g) => `<div class="cat">${esc(g.trim())}</div>${groups[g].sort((x, y) => x.title.localeCompare(y.title)).map((r) => `<label class="opt" data-txt="${esc((r.title + ' ' + (r.description || '')).toLowerCase())}"><input type="checkbox" value="${r.id}"${have.has(r.id) ? ' checked disabled' : ''}><span><b>${esc(r.title)}</b>${have.has(r.id) ? ' <span class="muted">(added)</span>' : ''}<br><span class="muted">${esc(r.description || '')}</span></span></label>`).join('')}`).join('') || '<p class="muted" style="padding:12px">The register is empty. Add entries on the register page.</p>'}</div>
   <div class="ft">${isHz ? '' : `<button class="btn" data-act="ctlNew" data-h="${hid || ''}" style="margin-right:auto">+ Create a new control instead</button>`}<button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="${isHz ? 'hzPickSave' : 'ctlPickSave'}" data-h="${hid || ''}">Add selected</button></div>`, true);
@@ -807,9 +822,19 @@ function vTopics() {
   const q = S.tq.toLowerCase(), list = rows('topic_library').filter((t) => (!S.tsec || t.sector === S.tsec) && (!q || (t.title + ' ' + (t.description || '') + ' ' + t.sector).toLowerCase().includes(q)));
   const secs = [...new Set(rows('topic_library').map((t) => t.sector))].sort(), g = {};
   list.forEach((t) => (g[t.sector] ||= []).push(t));
-  return `<div class="page"><div class="sect"><div><h2>Topic library</h2><p class="hint">Ready-made Safetybiz risk assessments. Start an assessment from a topic, then tailor it to the site.${CO() ? ` Showing General topics and your sectors: <b>${esc((byId('clients', myCo())?.sectors || []).join(', ') || 'none set yet — ask Safetybiz')}</b>.` : SUPER() ? '' : ' Only a Safetybiz superadmin can change the library.'}</p></div>${SUPER() ? '<button class="btn pri" data-act="tEdit">+ Add topic</button>' : ''}</div>
+  return `<div class="page"><div class="sect"><div><h2>Topic library</h2><p class="hint">Ready-made Safetybiz risk assessments. Start an assessment from a topic, then tailor it to the site.${CO() ? ` Showing General topics and your sectors: <b>${esc((byId('clients', myCo())?.sectors || []).join(', ') || 'none set yet — ask Safetybiz')}</b>.` : SUPER() ? '' : ' Only a Safetybiz superadmin can change the library.'}</p></div>${SUPER() ? '<div class="row"><button class="btn" data-act="btEdit">Business types</button><button class="btn pri" data-act="tEdit">+ Add topic</button></div>' : ''}</div>
   <div class="row" style="margin-bottom:12px"><input id="tq" type="search" data-ui="tq" value="${esc(S.tq)}" placeholder="Search topics…" style="max-width:320px"><select id="tsec" data-ui="tsec" style="width:auto"><option value="">All sectors</option>${secs.map((s) => `<option${S.tsec === s ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select><span class="muted">${list.length} topics</span></div>
   ${list.length ? Object.keys(g).sort().map((s) => `<h3 style="font-size:16px;margin:18px 0 8px">${esc(s)} <span class="muted">(${g[s].length})</span></h3><div class="tw"><table class="stack"><thead><tr><th>Topic</th><th>Hazards</th><th>Controls</th><th>With controls</th><th>Used</th><th></th></tr></thead><tbody>${g[s].sort((a, b) => a.title.localeCompare(b.title)).map((t) => `<tr${SUPER() ? ` class="click" data-act="tEdit" data-id="${t.id}"` : ''}><td data-l="Topic"><b>${esc(t.title)}</b>${t.active ? '' : ' <span class="tag">Retired</span>'}<br><span class="muted">${esc((t.description || '').slice(0, 140))}</span></td><td data-l="Hazards">${tHz(t.id).length}</td><td data-l="Controls">${tCt(t.id).length}</td><td data-l="With controls">${chip(scoreOf(t, 'res'), true)}</td><td data-l="Used">${rows('assessments').filter((a) => a.topic_id === t.id).length}</td><td><button class="btn sm pri" data-act="newRA" data-topic="${t.id}">Use</button></td></tr>`).join('')}</tbody></table></div>`).join('') : empty('No topics', 'Run seed.sql for the Safetybiz starter library, or add your own.', '')}</div>`;
+}
+// Business types (superadmin): the site dropdown, each mapped to a topic library sector for suggestions.
+function btModal() {
+  const secs = [...new Set(rows('topic_library').map((t) => t.sector))].filter((x) => x && x !== 'General').sort();
+  const so = (v) => `<option value="">General topics only</option>${secs.map((x) => `<option${x === v ? ' selected' : ''}>${esc(x)}</option>`).join('')}`;
+  const list = [...rows('business_types')].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+  openModal(`<h3>Business types</h3><p class="hint" style="margin-top:-6px">Shown in the site's Business type dropdown. The matching topic library sector is suggested first when creating risk assessments, with its hazards and controls.</p>
+  <div class="tw"><table class="stack"><thead><tr><th>Business type</th><th>Suggests topics from</th><th>Sites</th><th>In use</th></tr></thead><tbody>${list.map((b) => `<tr><td data-l="Business type"><input id="bt-${b.id}-n" data-b="business_types|${b.id}|name" value="${esc(b.name)}"></td><td data-l="Suggests topics from"><select id="bt-${b.id}-s" data-b="business_types|${b.id}|sector">${so(b.sector)}</select></td><td data-l="Sites">${rows('sites').filter((x) => x.business_type_id === b.id).length}</td><td data-l="In use"><input type="checkbox" id="bt-${b.id}-a" data-b="business_types|${b.id}|active"${b.active ? ' checked' : ''} aria-label="Active"></td></tr>`).join('')}</tbody></table></div>
+  <div class="row" style="margin-top:12px"><input id="bt-new" placeholder="New business type, e.g. Bakery" style="max-width:260px"><select id="bt-newsec" style="width:auto">${so('')}</select><button class="btn" data-act="btAdd">Add</button></div>
+  <div class="ft"><button class="btn pri" data-act="close">Done</button></div>`, true);
 }
 function topicModal(id) {
   const t = id ? byId('topic_library', id) : { title: '', sector: S.tsec || 'General', description: '', people_exposed: ['Colleagues'], init_l: 0, init_s: 0, res_l: 0, res_s: 0, active: true };
@@ -1067,6 +1092,10 @@ export async function adminClick(e, b) {
     case 'delInvite': if (await confirmBox('Remove this person\'s portal access? Their past sign-offs are kept.', 'Remove access')) { await del('portal_invites', d.id).catch(() => {}); await refreshProfiles(); window.__render(); } return;
     case 'newRA': return newRAModal(d.client, d.topic);
     case 'tEdit': return topicModal(d.id);
+    case 'btEdit': return btModal();
+    case 'btAdd': { const n = ($('#bt-new')?.value || '').trim(); if (!n) return toast('Type the business type', true);
+      if (rows('business_types').some((b) => b.name.toLowerCase() === n.toLowerCase())) return toast('That business type already exists', true);
+      await ins('business_types', { name: n, sector: $('#bt-newsec').value || null, sort: 500 }).catch(() => {}); return btModal(); }
     case 'tSave': return topicSave(d.id);
     case 'tDel': if (await confirmBox('Delete this topic from the library? Assessments made from it are not affected.')) { closeModal(); await del('topic_library', d.id).catch(() => {}); window.__render(); } return;
     case 'newRASave': return newRASave();
@@ -1202,7 +1231,7 @@ export function adminField(el, isChange) {
   if (v === '' && (f.endsWith('_id') || el.type === 'date')) v = null;
   const patch = { [f]: v };
   if (t === 'actions' && f === 'status') patch.completed_on = v === 'Done' ? today() : null;
-  if (t === 'assessments' && f === 'client_id') { const s = clientSites(v)[0]; patch.site_id = s?.id; }
+  if (t === 'assessments' && f === 'client_id') { const s = liveSites(v)[0]; if (!s) { toast('That organisation has no open sites yet', true); window.__render(); return false; } patch.site_id = s.id; }
   if (t === 'assessments') patch.updated_at = nowIso();
   if (t === 'portal_invites' && f === 'role') {
     const inv = byId('portal_invites', id);

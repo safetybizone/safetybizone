@@ -115,7 +115,8 @@ export const FORMS = {
     ],
     register: { t: 'Luminaires and signs', cols: [{ k: 'no', l: 'No.', w: 60 }, { k: 'loc', l: 'Location' }, { k: 'type', l: 'Type', o: o('Bulkhead', 'Twinspot', 'Exit sign', 'Downlight', 'Recessed', 'Other') }, { k: 'mode', l: 'Mode', o: o('Non-maintained', 'Maintained') }, { k: 'res', l: 'Result', o: o('Pass', 'Failed duration test', 'Not working', 'Damaged / missing') }, { k: 'note', l: 'Note' }],
       fail: (r) => r.res && r.res !== 'Pass', label: (r) => `Emergency light ${r.no ? '#' + r.no + ' ' : ''}${r.type ? r.type.toLowerCase() + ' ' : ''}${r.loc ? '– ' + r.loc + ' ' : ''}– ${(r.res || '').toLowerCase()}${r.note ? ': ' + r.note : ''}` },
-    readings: [{ k: 'meter', l: 'Light meter (model and serial), if used' }],
+    // Light levels are measured only where the inspection calls for it (five-yearly photometric verification). Never required.
+    readings: [{ k: 'lux', l: 'Measured light levels (lux), optional', when: (j) => /Five/.test(j.data.visit_type || '') }, { k: 'meter', l: 'Light meter used (model and serial), optional', when: (j) => /Five/.test(j.data.visit_type || '') }],
   },
   ext: {
     subject: 'portable fire extinguishers and fire blankets', name: 'Fire extinguisher service', title: 'Fire Extinguisher Service Certificate', short: 'Fire extinguishers', color: '#8B1E3F', doc: /extinguisher/i,
@@ -135,8 +136,11 @@ export const FORMS = {
     fields: [{ k: 'instr', l: 'Test instrument (make and model)' }, { k: 'serial', l: 'Instrument serial number' }, { k: 'cal', l: 'Instrument calibration date', t: 'date' }],
     groups: [{ t: 'General', items: [['1', 'An equipment register is kept and up to date'], ['2', 'All equipment found in use was included'], ['3', 'Failed items labelled and taken out of use'], ['4', 'Passed items labelled with the next test date']] }],
     quick: true,
-    register: { t: 'Equipment tested', cols: [{ k: 'desc', l: 'Equipment' }, { k: 'cls', l: 'Class', o: o('Class I', 'Class II', 'Lead') }, { k: 'res', l: 'Result', o: o('Pass', 'Fail') }],
-      fail: (r) => r.res === 'Fail', label: (r) => `${r.desc || 'Equipment'} failed the PAT test – take out of use and repair or replace` },
+    // Each item: visual inspection, and (unless "Visual only") earth continuity and insulation tests.
+    // The overall result is worked out from the tests actually done (patResult): an untested item is never shown as passed.
+    register: { t: 'Equipment inspected and tested', cols: [{ k: 'desc', l: 'Equipment' }, { k: 'cls', l: 'Class', o: o('Class I', 'Class II', 'Lead') }, { k: 'test', l: 'Test type', o: o('Visual and electrical', 'Visual only') },
+      { k: 'vis', l: 'Visual', o: o('Pass', 'Fail'), w: 80 }, { k: 'earth', l: 'Earth', o: o('Pass', 'Fail', 'Not tested', 'N/A'), w: 96 }, { k: 'ins', l: 'Insulation', o: o('Pass', 'Fail', 'Not tested'), w: 96 }, { k: 'res', l: 'Result', calc: true }],
+      fail: (r) => r.res === 'Fail', label: (r) => `${r.desc || 'Equipment'} failed the PAT ${r.vis === 'Fail' ? 'visual inspection' : 'test'} – take out of use and repair or replace` },
   },
 };
 // Risk rating for each fire risk assessment action (our wording of the usual four levels).
@@ -166,6 +170,15 @@ const statusTag = (j) => (j.status === 'Issued' ? '<span class="tag ok">Issued</
 const nextDue = (j) => addMonths(j.visit_date || today(), j.interval_months || F(j).defMonths);
 const addMonths = (d, m) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCMonth(x.getUTCMonth() + m); return x.toISOString().slice(0, 10); };
 const newCertNo = (t) => `SB-${t.toUpperCase()}-${today().replace(/-/g, '').slice(2)}-${uid().replace(/-/g, '').slice(0, 4).toUpperCase()}`;
+// PAT overall result from the tests actually done. Older records (before visual inspection was recorded) keep their result.
+export function patResult(r) {
+  if ([r.vis, r.earth, r.ins].includes('Fail') || r.qfail) return 'Fail';
+  if (!r.test && !r.vis) return r.res || '';
+  if (r.vis !== 'Pass') return '';
+  if (r.test === 'Visual only') return 'Visual only – pass';
+  const earthOk = r.earth === 'Pass' || (r.earth === 'N/A' && r.cls === 'Class II');
+  return earthOk && r.ins === 'Pass' ? 'Pass' : 'Incomplete – not fully tested';
+}
 const blankData = (t) => ({ visit_type: FORMS[t].visitTypes[0], f: {}, ans: {}, reg: [], r: {}, fx: [], summary: '' });
 function missing(j) {
   const d = j.data, a = itemsOf(j).filter(([k]) => !(d.ans[k] && d.ans[k].a)).length;
@@ -227,15 +240,17 @@ export function svView(id) {
     ${ro ? (an.c ? `<div class="nt">${esc(an.c)}</div>` : '') : `<div class="nt"><textarea id="${sid('c' + k)}" data-sj="${j.id}|ans.${k}.c" rows="${isFra(j) && an.a ? 2 : 1}" placeholder="${ph}">${esc(an.c || '')}</textarea></div>`}
     <div class="nt">${thumbs(photosOf(an), 'ans', k)}</div></div>`; };
   const groups = groupsOf(j).map((g) => `<div class="panel"><h3 style="font-size:16px;margin-bottom:6px">${esc(g.t)}</h3>${g.items.map(([k, q]) => qBlock(k, q)).join('')}</div>`).join('');
-  const qcls = S.qcls || 'Class I', pass = d.reg.filter((r) => r.res === 'Pass').length, failN = d.reg.filter((r) => r.res === 'Fail').length;
+  const qcls = S.qcls || 'Class I', qtest = S.qtest || 'Visual and electrical', pass = d.reg.filter((r) => r.res === 'Pass').length, visN = d.reg.filter((r) => /^Visual only/.test(r.res || '')).length, failN = d.reg.filter((r) => r.res === 'Fail').length;
   const quick = f.quick && !ro ? `<div class="pq"><input id="pq-name" placeholder="Equipment name, e.g. Kettle" autocomplete="off" enterkeyhint="done">
     <div class="seg">${['Class I', 'Class II', 'Lead'].map((c) => `<button class="${c === qcls ? 'on' : ''}" data-act="svQcls" data-v="${c}">${c}</button>`).join('')}</div>
+    <div class="seg">${[['Visual and electrical', 'Visual + electrical'], ['Visual only', 'Visual only']].map(([v, l]) => `<button class="${v === qtest ? 'on' : ''}" data-act="svQtest" data-v="${v}">${l}</button>`).join('')}</div>
     <button class="btn pq-p" data-act="svQadd" data-id="${j.id}" data-v="Pass">✓ Pass</button><button class="btn pq-f" data-act="svQadd" data-id="${j.id}" data-v="Fail">✕ Fail</button></div>
-    <p class="hint" style="margin:6px 0 10px">${d.reg.length} tested · ${pass} passed · ${failN} failed. Press Enter to add as a pass.</p>` : '';
+    <p class="hint" style="margin:6px 0 10px">${d.reg.length} items · ${pass} passed (visual and electrical) · ${visN} visual only · ${failN} failed. Press Enter to add as a pass. For a failure, add it with ✕ Fail, then mark which test failed.</p>` : '';
   const reg = f.register ? `<div class="panel"><div class="sect" style="margin-bottom:8px"><h3>${esc(f.register.t)} <span class="muted">(${d.reg.length})</span></h3>${ro || f.quick ? '' : `<button class="btn sm" data-act="svRegAdd" data-id="${j.id}">+ Add row</button>`}</div>${quick}
-    ${d.reg.length ? `<div class="tw"><table class="svreg"><thead><tr>${f.register.cols.map((c) => `<th>${esc(c.l)}</th>`).join('')}${ro ? '' : '<th></th>'}</tr></thead><tbody>${d.reg.map((r) => `<tr class="${f.register.fail(r) ? 'od' : ''}">${f.register.cols.map((c) => `<td${c.w ? ` style="width:${c.w}px"` : ''}>${cell(j, `reg.${r.id}.${c.k}`, r[c.k] || '', c.o, ro)}</td>`).join('')}${ro ? '' : `<td><button class="btn sm ghost" data-act="svRegDel" data-id="${j.id}" data-r="${r.id}" aria-label="Remove row">✕</button></td>`}</tr>`).join('')}</tbody></table></div>`
+    ${d.reg.length ? `<div class="tw"><table class="svreg"><thead><tr>${f.register.cols.map((c) => `<th>${esc(c.l)}</th>`).join('')}${ro ? '' : '<th></th>'}</tr></thead><tbody>${d.reg.map((r) => `<tr class="${f.register.fail(r) ? 'od' : ''}">${f.register.cols.map((c) => `<td${c.w ? ` style="width:${c.w}px"` : ''}>${c.calc ? `<b class="${r[c.k] === 'Fail' ? 'od-t' : ''}">${esc(r[c.k] || '—')}</b>` : cell(j, `reg.${r.id}.${c.k}`, r[c.k] || '', c.o, ro)}</td>`).join('')}${ro ? '' : `<td><button class="btn sm ghost" data-act="svRegDel" data-id="${j.id}" data-r="${r.id}" aria-label="Remove row">✕</button></td>`}</tr>`).join('')}</tbody></table></div>`
       : `<p class="muted" style="margin:0">${ro ? 'None recorded.' : 'Add a row for each item. Failed items become findings automatically.'}</p>`}</div>` : '';
-  const readings = f.readings ? `<div class="panel"><h3 style="font-size:16px;margin-bottom:10px">Readings</h3><div class="g2">${f.readings.map((r) => ro ? `<div><span class="muted">${esc(r.l)}</span><br>${esc(d.r[r.k] || '—')}</div>` : `<label>${esc(r.l)}<input id="sj-${j.id.slice(0, 8)}-r-${r.k}" data-sj="${j.id}|r.${r.k}" value="${esc(d.r[r.k] || '')}"></label>`).join('')}</div></div>` : '';
+  const rds = (f.readings || []).filter((r) => !r.when || r.when(j) || d.r[r.k]);
+  const readings = rds.length ? `<div class="panel"><h3 style="font-size:16px;margin-bottom:10px">Readings</h3><div class="g2">${rds.map((r) => ro ? `<div><span class="muted">${esc(r.l)}</span><br>${esc(d.r[r.k] || '—')}</div>` : `<label>${esc(r.l)}<input id="sj-${j.id.slice(0, 8)}-r-${r.k}" data-sj="${j.id}|r.${r.k}" value="${esc(d.r[r.k] || '')}"></label>`).join('')}</div></div>` : '';
   const fxEdit = (x, i) => `<div class="cbox"><div class="svfx"><span class="hn" style="font-size:13px;padding:4px 8px">${i + 1}</span>
       ${ro ? `<span style="flex:1">${esc(x.text)}</span><span class="tag ${sevHi(x.sev) ? 'bad' : sevMid(x.sev) ? 'warn' : ''}">${esc(x.sev)}</span><span class="muted">${esc(x.ts)}</span>`
         : `<input id="${sid('x' + x.id.slice(0, 6))}" data-sj="${j.id}|fx.${x.id}.text" value="${esc(x.text)}" placeholder="What is wrong and what needs doing" style="flex:1">${isFra(j) ? '' : cell(j, `fx.${x.id}.sev`, x.sev, sevsOf(j), false, ' aria-label="Severity" style="width:110px"')}${cell(j, `fx.${x.id}.ts`, x.ts, Object.keys(TS), false, ' aria-label="Timescale" style="width:190px"')}
@@ -320,7 +335,7 @@ export function svField(el, isChange) {
   const d = j.data;
   if (p[0] === 'f' || p[0] === 'r') d[p[0]][p[1]] = v;
   else if (p[0] === 'ans') { d.ans[p[1]] = { ...(d.ans[p[1]] || {}), c: v }; const x = d.fx.find((y) => y.src === 'q:' + p[1]); if (x && isFra(j)) x.text = v; else if (x && !x.edited) x.text = qOf(j, p[1]) + (v ? ' — ' + v : ''); }
-  else if (p[0] === 'reg') { const r = d.reg.find((y) => y.id === p[1]); if (r) r[p[2]] = v; syncFindings(j); const x = d.fx.find((y) => y.src === 'r:' + p[1]); if (x && !x.edited && F(j).register.fail(r)) x.text = F(j).register.label(r); }
+  else if (p[0] === 'reg') { const r = d.reg.find((y) => y.id === p[1]); if (r) { r[p[2]] = v; if (j.type === 'pat') { if (['vis', 'earth', 'ins'].includes(p[2])) delete r.qfail; if (p[2] === 'test' && v === 'Visual only') { r.earth = 'Not tested'; r.ins = 'Not tested'; } r.res = patResult(r); } } syncFindings(j); const x = d.fx.find((y) => y.src === 'r:' + p[1]); if (x && !x.edited && F(j).register.fail(r)) x.text = F(j).register.label(r); }
   else if (p[0] === 'fx') { const x = d.fx.find((y) => y.id === p[1]); if (x) { x[p[2]] = v; x.edited = true; } }
   else if (p[0] === 'visit_type') { d.visit_type = v; if (j.type === 'el') { const m = /Monthly/.test(v) ? 1 : 12; upd('service_jobs', j.id, { interval_months: m }).catch(() => {}); } }
   else d[p[0]] = v;
@@ -338,7 +353,7 @@ export async function svClick(d, btn) {
       const row = { id: uid(), site_id: sid, client_id: s.client_id, type: t, cert_no: newCertNo(t), status: 'Draft', visit_date: today(), interval_months: FORMS[t].defMonths, data: blankData(t), engineer_name: window.__me?.full_name || null };
       const prev = rows('service_jobs').filter((x) => x.created_by === window.__me?.id && x.engineer_quals).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]; if (prev) row.engineer_quals = prev.engineer_quals;
       const last = rows('service_jobs').filter((x) => x.site_id === sid && x.type === t && x.status === 'Issued').sort((a, b) => b.visit_date.localeCompare(a.visit_date))[0];
-      if (last) { row.data.f = { ...last.data.f }; if (FORMS[t].register) row.data.reg = last.data.reg.map((r) => ({ ...r, id: uid(), res: '', vis: '', earth: '', ins: '', work: r.work ? '' : r.work })); if (t === 'fra') row.data.visit_type = 'Review of previous assessment'; }
+      if (last) { row.data.f = { ...last.data.f }; if (FORMS[t].register) row.data.reg = last.data.reg.map((r) => ({ ...r, id: uid(), res: '', vis: '', earth: '', ins: '', qfail: false, work: r.work ? '' : r.work })); if (t === 'fra') row.data.visit_type = 'Review of previous assessment'; }
       closeModal(); await ins('service_jobs', row).catch(() => {}); location.hash = '#/service/' + row.id; return true;
     }
     case 'svAns': { if (!j || j.status === 'Issued') return true; const cur = j.data.ans[d.k] || {}; j.data.ans[d.k] = { ...cur, a: cur.a === d.v ? '' : d.v }; syncFindings(j); save(j, 0); window.__render(); return true; }
@@ -346,8 +361,11 @@ export async function svClick(d, btn) {
     case 'svRegDel': { j.data.reg = j.data.reg.filter((r) => r.id !== d.r); syncFindings(j); save(j, 0); window.__render(); return true; }
     case 'svFxAdd': j.data.fx.push({ id: uid(), src: 'm:' + uid().slice(0, 8), text: '', sev: defSev(j), ts: isFra(j) ? RATE[defSev(j)].ts : 'Short term (1 month)' }); save(j, 0); window.__render(); return true;
     case 'svQcls': S.qcls = d.v; window.__render(); setTimeout(() => $('#pq-name')?.focus(), 0); return true;
+    case 'svQtest': S.qtest = d.v; window.__render(); setTimeout(() => $('#pq-name')?.focus(), 0); return true;
     case 'svQadd': { const name = ($('#pq-name')?.value || '').trim(); if (!name) { toast('Type the equipment name', true); $('#pq-name')?.focus(); return true; }
-      j.data.reg.unshift({ id: uid(), desc: name, cls: S.qcls || 'Class I', res: d.v }); syncFindings(j); save(j, 0); window.__render(); setTimeout(() => { const i = $('#pq-name'); if (i) { i.value = ''; i.focus(); } }, 0); return true; }
+      const cls = S.qcls || 'Class I', test = S.qtest || 'Visual and electrical', vo = test === 'Visual only';
+      const row = { id: uid(), desc: name, cls, test, vis: d.v === 'Pass' ? 'Pass' : '', earth: vo ? 'Not tested' : d.v === 'Pass' ? (cls === 'Class II' ? 'N/A' : 'Pass') : '', ins: vo ? 'Not tested' : d.v === 'Pass' ? 'Pass' : '' };
+      if (d.v === 'Fail') row.qfail = true; row.res = patResult(row); j.data.reg.unshift(row); syncFindings(j); save(j, 0); window.__render(); setTimeout(() => { const i = $('#pq-name'); if (i) { i.value = ''; i.focus(); } }, 0); return true; }
     case 'svSev': { const x = j.data.fx.find((y) => y.id === d.x); if (x) { x.sev = d.v; x.ts = RATE[d.v]?.ts || x.ts; } save(j, 0); window.__render(); return true; }
     case 'svPhDel': { const t = d.kind === 'ans' ? j.data.ans[d.k] : j.data.fx.find((y) => y.id === d.k); if (t) { t.photos = photosOf(t).filter((x) => x !== d.p); delete t.photo; } save(j, 0); window.__render(); return true; }
     case 'svFxDel': j.data.fx = j.data.fx.filter((x) => x.id !== d.x); save(j, 0); window.__render(); return true;
@@ -388,7 +406,7 @@ function certifyModal(j) {
   document.querySelectorAll('#modal details').forEach((dt) => dt.addEventListener('toggle', () => { if (!dt.open) return; const c = dt.querySelector('canvas'); const k = c.id.slice(-1); if (!pads[k]) pads[k] = signaturePad(c); }));
   window.__svpads = pads;
 }
-const statement = (j) => `I certify that the ${j.type === 'fra' ? 'fire risk assessment of the premises' : F(j).subject + ' at the premises'} described in this certificate was ${j.type === 'fra' ? 'carried out' : 'inspected and tested'} on ${fd(j.visit_date)} in accordance with ${F(j).stdLong}, and that the results and findings are recorded in this certificate to the best of my knowledge and belief.`;
+const statement = (j) => `I certify that the ${j.type === 'fra' ? 'fire risk assessment of the premises' : F(j).subject + ' at the premises'} described in this certificate was ${j.type === 'fra' ? 'carried out' : j.type === 'pat' && j.data.reg.some((r) => /^Visual only|^Incomplete/.test(r.res || '')) ? 'inspected and, where stated in the register, tested' : 'inspected and tested'} on ${fd(j.visit_date)} in accordance with ${F(j).stdLong}, and that the results and findings are recorded in this certificate to the best of my knowledge and belief.`;
 
 async function issue(j, btn) {
   const pads = window.__svpads || {}, en = $('#svc-en').value.trim(), eq = $('#svc-eq').value.trim();
@@ -453,7 +471,7 @@ export async function certPDF(j, mode) {
     // FRA checklist answers are Yes / No / N/A; a No is a non-conformance.
     if (fields.length) { y = bar(y, j.type === 'fra' ? 'Premises information' : 'System details'); y = tbl({ startY: y, theme: 'plain', styles: { fontSize: 8.5, cellPadding: 1.6 }, columnStyles: { 0: { fontStyle: 'bold', cellWidth: 62 } }, body: fields.map((x) => [x.l, x.t === 'date' ? fd(d.f[x.k]) : d.f[x.k]]) }) + 3; }
     if (f.readings && f.readings.some((r) => d.r[r.k])) {
-      const rb = f.readings.filter((r) => d.r[r.k]).map((r) => [r.l, d.r[r.k]]);
+      const rb = f.readings.filter((r) => d.r[r.k]).map((r) => [r.l.replace(/, (optional|if used)$/, ''), d.r[r.k]]);
       if (j.type === 'fa' && d.r.false && +d.f.detectors) rb.push(['False alarm rate', `${((+d.r.false / +d.f.detectors) * 100).toFixed(1)} per 100 detectors per year`]);
       y = bar(y, 'Readings'); y = tbl({ startY: y, theme: 'plain', styles: { fontSize: 8.5, cellPadding: 1.6 }, columnStyles: { 0: { fontStyle: 'bold', cellWidth: 62 } }, body: rb }) + 3;
     }
@@ -538,6 +556,11 @@ export async function certPDF(j, mode) {
         y = tbl({ startY: y, theme: 'grid', head: [f.register.cols.map((c) => c.l)], headStyles: { fillColor: [239, 247, 245], textColor: INK }, styles: { fontSize: 7.8 },
           body: d.reg.map((r) => f.register.cols.map((c) => r[c.k] || '')),
           didParseCell: (c) => { if (c.section === 'body' && f.register.fail(d.reg[c.row.index]) && f.register.cols[c.column.index].k === 'res') { c.cell.styles.textColor = [215, 38, 30]; c.cell.styles.fontStyle = 'bold'; } } }) + 3;
+        if (j.type === 'pat') {
+          const vo = d.reg.filter((r) => /^Visual only/.test(r.res || '')).length, inc = d.reg.filter((r) => /^Incomplete/.test(r.res || '')).length;
+          const note = [vo ? `${vo} item${vo > 1 ? 's were' : ' was'} given a visual inspection only and ${vo > 1 ? 'were' : 'was'} not electrically tested.` : '', inc ? `${inc} item${inc > 1 ? 's were' : ' was'} not fully tested and ${inc > 1 ? 'are' : 'is'} not recorded as passed.` : ''].filter(Boolean).join(' ');
+          if (note) y = tbl({ startY: y, theme: 'plain', styles: { fontSize: 8, fontStyle: 'italic', cellPadding: 1 }, body: [[note]] }) + 3;
+        }
       }
       if (j.type === 'fra') {
         y = bar(y, 'Overall fire risk');
