@@ -1,4 +1,4 @@
--- Migration 017: billing Phase 1 (DRAFT, not applied)
+-- Migration 017: billing Phase 1
 -- Safetybiz One prices the work, builds and approves invoices, numbers them, makes the PDF and emails the client.
 -- Xero is used for payment matching (bank reconciliation). In Phase 1 an authorised Safetybiz admin records each
 -- payment matched in Xero here; the outstanding balance and overdue status follow from those payments.
