@@ -1,18 +1,28 @@
 // Sign-in, routing and event wiring.
 import { sb, $, esc, toast, isText, COMPANY, PORTAL, setSaveEl, mountPad, closeModal, openModal } from './core.js';
-import { loadAdmin, adminView, adminClick, adminField } from './admin.js';
+import { loadAdmin, loadMgrEditor, adminView, adminClick, adminField } from './admin.js';
 import { loadPortal, portalView, portalClick, portalField } from './portal.js';
 
 let me = null, ready = false;
 const builder = () => me.role === 'admin' || me.role === 'client_admin'; // Safetybiz admins and company administrators use the builder
+// Managers use the portal, plus the builder's risk assessment screens (#/ra/...) for their own sites (B2).
+const MGR_ACTS = new Set(['newRA', 'newRASave']);
+const useBuilder = (act) => builder() || (me.role === 'manager' && (route()[0] === 'ra' || MGR_ACTS.has(act)));
 const root = $('#root');
 const route = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
 
+// Managers: the risk assessment editor's data loads the first time they open Risk assessments, so their other pages stay fast.
+let edLoaded = false, edLoading = null;
+const needEditor = () => me && me.role === 'manager' && ['ra', 'ras', 'a'].includes(route()[0]);
 function render() {
   if (!ready || !me) return;
+  if (needEditor() && !edLoaded) {
+    if (!edLoading) edLoading = loadMgrEditor(me).then(() => { edLoaded = true; edLoading = null; render(); }).catch((e) => { edLoading = null; root.innerHTML = `<div class="boot"><p>Couldn't load risk assessments: ${esc(e.message)}</p></div>`; });
+    root.innerHTML = '<div class="boot"><img src="logo-light-bg.png" alt="" width="220"><p>Loading risk assessments…</p></div>'; return;
+  }
   const ae = document.activeElement, fid = ae && ae.id, ss = ae && ae.selectionStart;
   const y = window.scrollY;
-  root.innerHTML = builder() ? adminView(route()) : portalView(route());
+  root.innerHTML = useBuilder() ? adminView(route()) : portalView(route());
   if (needsPassword()) root.querySelector('.topbar')?.insertAdjacentHTML('afterend', '<div class="pwbar"><span>Set a password so you can also sign in with your email and password.</span><button class="btn sm pri" data-act="account">Set password</button><button class="btn sm ghost" data-act="pwLater">Not now</button></div>');
   setSaveEl($('#sv'));
   if (root.querySelector('#sg-pad')) mountPad();
@@ -121,6 +131,7 @@ async function start(session) {
   me = data || { id: session.user.id, email: session.user.email, role: 'none' };
   if (me.role === 'none') return noAccessView();
   root.innerHTML = '<div class="boot"><img src="logo-light-bg.png" alt="" width="220"><p>Loading your data…</p></div>';
+  edLoaded = false;
   try { builder() ? await loadAdmin(me) : await loadPortal(me); }
   catch (e) { root.innerHTML = `<div class="boot"><p>Couldn't load data: ${esc(e.message)}</p></div>`; return; }
   ready = true; render();
@@ -138,13 +149,13 @@ document.addEventListener('click', async (e) => {
   if (b.dataset.act === 'pwLater') { e.preventDefault(); pwLater = true; sessionStorage.setItem('pw-later', '1'); return render(); }
   if (b.tagName !== 'INPUT') e.preventDefault();
   if (!me) return;
-  if (builder()) await adminClick(e, b); else await portalClick(e, b);
+  if (useBuilder(b.dataset.act)) await adminClick(e, b); else await portalClick(e, b);
 });
 const onField = (e, isChange) => {
   const el = e.target; if (!me || !el.dataset) return;
   if (!(el.dataset.b || el.dataset.ui || el.dataset.so || el.dataset.au != null || el.dataset.f || el.dataset.st || el.dataset.ax || el.dataset.sj || el.dataset.sf)) return;
   if (isChange === isText(el)) return; // text boxes save on input, others on change
-  const re = builder() ? adminField(el, isChange) : portalField(el, isChange);
+  const re = useBuilder() ? adminField(el, isChange) : portalField(el, isChange);
   if (re) render();
 };
 document.addEventListener('input', (e) => onField(e, false));
