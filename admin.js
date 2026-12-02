@@ -8,6 +8,7 @@ import { assessmentPDF, signOffsPDF, ctlScore, raScore, ctlLabel } from './pdf.j
 import { photoStrip } from './photos.js';
 import { ccView, ccClick, ccTotals, ccAttention, fhrsChip, fhrsLow, fhrsRefreshStale, isSuper } from './compliance.js';
 import { svList, svView, svField, svClick, setSvQuery, FORMS } from './services.js';
+import { blView, blInvoiceView, blClick, canBill, billingCounts, loadBilling } from './billing.js';
 
 const S = { me: null, asCo: null, sel: new Set(), ccClient: '', q: '', fClient: '', fStatus: '', af: 'open', draft: null, logs: {}, sigs: {}, hq: '', hcat: '', cq: '', so: {}, tq: '', tsec: '', hzOpen: {}, hzProb: false, msigs: {}, sf: null, showStruct: {}, showArch: {}, chPick: null, lePick: null };
 let route = [];
@@ -20,6 +21,7 @@ const SUPER = () => S.me.role === 'admin' && !!S.me.is_super && !S.asCo;
 const myCo = () => S.asCo || S.me.client_id;
 // Who may add, change and remove people (see the Permission master sheet): superadmins and company administrators.
 // A Safetybiz administrator only adds a company's first company administrator.
+const BILL = () => !S.asCo && canBill(S.me);
 const PEOPLE_OK = () => SUPER() || S.me.role === 'client_admin';
 const hasCoAdmin = (cid) => rows('portal_invites').some((i) => i.client_id === cid && i.role === 'client_admin');
 // Topic library sectors a company can be in (General topics are always shown).
@@ -290,6 +292,7 @@ export function adminView(r) {
     { k: 'signoffs', href: 'signoffs', icon: 'sign', label: 'Sign-offs' },
     { k: 'team', href: 'team', icon: 'team', label: 'Team and administrators' },
   ];
+  if (BILL()) { const bc = billingCounts(); nav.splice(nav.length - 1, 0, { k: 'billing', href: 'billing', icon: 'bill', label: 'Billing', c: (bc.review || 0) + (bc.overdue || 0) || '' }); if (!p0 || p0 === 'billing') loadBilling().then(() => (!S.billNav && (S.billNav = 1) && window.__render())); }
   if (MGR()) {
     // Managers keep their own menu (portal.js); only the risk assessment screens come from here.
     nav.splice(0, nav.length, { k: 'home', href: '', icon: 'dash', label: 'Dashboard' }, { k: 'sites', href: 'sites', icon: 'site', label: 'Assigned sites' }, { k: 'ras', href: 'ras', icon: 'ra', label: 'Risk assessments' },
@@ -314,6 +317,8 @@ export function adminView(r) {
   else if (p0 === 'service') { active = CO() ? 'compliance' : 'services'; title = 'Service job'; body = svView(p1);
     // Superadmin only: delete an issued certificate (with a reason; see compliance.js). The button sits beside "Certificate PDF".
     if (isSuper() && byId('service_jobs', p1)?.status === 'Issued') body = body.replace('>Certificate PDF</button>', `>Certificate PDF</button><button class="btn sm dng" data-act="ccDel" data-kind="job" data-id="${p1}">Delete certificate</button>`); }
+  else if (p0 === 'billing' && BILL()) { active = 'billing'; title = 'Billing'; body = blView(p1); }
+  else if (p0 === 'invoice' && BILL()) { active = 'billing'; title = 'Billing'; body = blInvoiceView(p1); }
   else if (p0 === 'topics') { active = 'topics'; title = 'Topic library'; body = vTopics(); }
   else if (p0 === 'hazards') { active = 'hazards'; title = 'Hazard register'; body = vHazReg(); }
   else if (p0 === 'controls') { active = 'controls'; title = 'Control register'; body = vCtlReg(); }
@@ -969,10 +974,11 @@ async function fetchSigsFor(ids) {
 }
 function vTeam() {
   const admins = rows('profiles').filter((p) => p.role === 'admin'), pending = rows('portal_invites').filter((i) => i.role === 'admin' && !admins.some((p) => p.email === i.email));
-  const access = (sup) => (sup ? '<span class="tag ok">Superadmin</span>' : '<span class="tag">Administrator</span>');
+  const access = (sup, bill) => (sup ? '<span class="tag ok">Superadmin</span>' : '<span class="tag">Administrator</span>') + (!sup && bill ? ' <span class="tag ok">Billing</span>' : '');
+  const billBtn = (p) => (SUPER() && p && p.role === 'admin' && !p.is_super && p.id !== S.me.id ? `<button class="btn sm ghost" data-act="billToggle" data-id="${p.id}" data-v="${p.can_bill ? '' : '1'}">${p.can_bill ? 'Remove billing' : 'Allow billing'}</button>` : '');
   const btns = (email, sup, self) => (SUPER() && !self ? `<div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="superToggle" data-email="${esc(email)}" data-v="${sup ? '' : '1'}">${sup ? 'Make administrator' : 'Make superadmin'}</button><button class="btn sm ghost" data-act="pwReset" data-email="${esc(email)}">Reset password</button><button class="btn sm ghost" data-act="adminRemove" data-email="${esc(email)}">Remove</button></div>` : '');
   return `<div class="page"><div class="sect"><div><h2>Safetybiz administrators</h2><p class="hint">Administrators work across every client: onboarding, risk assessments, registers, publishing and sign-off records. <b>Superadmins</b> can also add and remove administrators, delete clients and edit the topic library.</p></div>${SUPER() ? '<button class="btn pri" data-act="adminInvite">+ Add administrator</button>' : ''}</div>
-  <div class="tw"><table class="stack"><thead><tr><th>Name</th><th>Email</th><th>Access</th><th>Status</th><th></th></tr></thead><tbody>${admins.map((p) => `<tr><td data-l="Name"><b>${esc(p.full_name || '—')}</b>${p.id === S.me.id ? ' <span class="muted">(you)</span>' : ''}</td><td data-l="Email">${esc(p.email)}</td><td data-l="Access">${access(p.is_super)}</td><td data-l="Status"><span class="tag ok">Active</span></td><td>${btns(p.email, p.is_super, p.id === S.me.id)}</td></tr>`).join('')}
+  <div class="tw"><table class="stack"><thead><tr><th>Name</th><th>Email</th><th>Access</th><th>Status</th><th></th></tr></thead><tbody>${admins.map((p) => `<tr><td data-l="Name"><b>${esc(p.full_name || '—')}</b>${p.id === S.me.id ? ' <span class="muted">(you)</span>' : ''}</td><td data-l="Email">${esc(p.email)}</td><td data-l="Access">${access(p.is_super, p.can_bill)}</td><td data-l="Status"><span class="tag ok">Active</span></td><td>${btns(p.email, p.is_super, p.id === S.me.id)}${billBtn(p)}</td></tr>`).join('')}
   ${pending.map((i) => `<tr><td data-l="Name">${esc(i.full_name || '—')}</td><td data-l="Email">${esc(i.email)}</td><td data-l="Access">${access(i.is_super)}</td><td data-l="Status"><span class="tag">Invited</span></td><td>${SUPER() ? `<button class="btn sm ghost" data-act="reinvite" data-id="${i.id}">Send invitation</button>` : ''}${btns(i.email, i.is_super, false)}</td></tr>`).join('')}</tbody></table></div>
   <p class="hint">${SUPER() ? 'New administrators sign in at ' + esc(location.origin + location.pathname) + ' with their email. People from a client company should be added on that client\'s page as a <b>Company administrator</b> instead, so they only see their own company.' : 'Only a superadmin can add or remove administrators.'}</p></div>`;
 }
@@ -1083,6 +1089,7 @@ export async function adminClick(e, b) {
   const d = b.dataset, aid = route[0] === 'ra' ? route[1] : null, a = aid && byId('assessments', aid);
   if (d.act && d.act.startsWith('cc') && (await ccClick(d, b))) return;
   if (d.act && d.act.startsWith('sv') && (await svClick(d, b))) return;
+  if (d.act && d.act.startsWith('bl') && BILL() && (await blClick(d, b))) return;
   switch (d.act) {
     case 'close': return closeModal();
     case 'copy': try { await navigator.clipboard.writeText(d.v); toast('Copied'); } catch { toast('Copy failed', true); } return;
@@ -1255,6 +1262,7 @@ export async function adminClick(e, b) {
     case 'superToggle': { const inv = rows('portal_invites').find((i) => i.email === d.email && i.role === 'admin');
       if (inv) await upd('portal_invites', inv.id, { is_super: !!d.v }).catch(() => {}); else { const p = rows('profiles').find((x) => x.email === d.email); if (p) await upd('profiles', p.id, { is_super: !!d.v }).catch(() => {}); }
       await refreshProfiles(); toast(d.v ? 'Now a superadmin' : 'Now an administrator'); return window.__render(); }
+    case 'billToggle': if (!SUPER()) return; await upd('profiles', d.id, { can_bill: !!d.v }).catch(() => {}); await refreshProfiles(); toast(d.v ? 'Billing allowed' : 'Billing removed'); return window.__render();
     case 'adminInvite': openModal(`<h3>Add Safetybiz administrator</h3><div class="g2"><label>Full name<input id="ad-n"></label><label>Email<input id="ad-e" type="email"></label><label class="chk full"><input type="checkbox" id="ad-s"> Superadmin — can also add and remove administrators, delete clients and edit the topic library</label></div><p class="hint">Administrators see every client. For someone from a client company, add them on that client's page as a Company administrator instead.</p><div class="ft"><button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="adminInviteSave">Add administrator</button></div>`); return;
     case 'adminInviteSave': { const email = $('#ad-e').value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(email)) return toast('Enter a valid email', true); const n = $('#ad-n').value.trim(); const sup = $('#ad-s').checked; closeModal(); const row = { email, role: 'admin', client_id: null, full_name: n || null, is_super: sup }; try { await ins('portal_invites', row); } catch (er) { return; } await refreshProfiles(); window.__render(); await sendInvite(row.id); return; }
     case 'adminRemove': if (await confirmBox(`Remove administrator access for ${d.email}?`, 'Remove access')) { const inv = rows('portal_invites').find((i) => i.email === d.email); if (inv) await del('portal_invites', inv.id).catch(() => {}); else { const p = rows('profiles').find((x) => x.email === d.email); if (p) await upd('profiles', p.id, { role: 'none' }); } await refreshProfiles(); window.__render(); } return;

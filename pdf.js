@@ -183,3 +183,48 @@ export async function signOffsPDF({ title, subtitle, acks }) {
     doc.save(`Acknowledgement-record-${new Date().toISOString().slice(0, 10)}.pdf`);
   } catch (e) { console.error(e); toast('Could not create the PDF: ' + e.message, true); }
 }
+
+// Invoice PDF (billing, migration 017). Everything printed comes from the approved invoice: its frozen
+// Safetybiz details (inv.seller), bill-to, lines, VAT and totals, so a reprint always matches the original.
+// mode 'save' downloads it; 'base64' returns the file for the invoice email.
+export function invoicePDF(inv, lines, mode = 'save') {
+  const doc = newDoc(), s = inv.seller || {}, gbp = (n) => '£' + (+n || 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  doc.addImage(LOGO, 'PNG', M, 10, 44, 11.5);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.setTextColor(...INK); doc.text(inv.status === 'cancelled' ? 'INVOICE (CANCELLED)' : 'INVOICE', W - M, 19, { align: 'right' });
+  if (inv.invoice_group === 'consultancy') { doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(...MUTE); doc.text('Consultancy', W - M, 23.5, { align: 'right' }); }
+  // seller
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTE);
+  const sl = [s.legal_name, ...(String(s.address || '').split(/\n|, /)), [s.phone, s.email].filter(Boolean).join(' · '), s.website, s.company_number ? 'Company no. ' + s.company_number : '', s.vat_registered && s.vat_number ? 'VAT no. ' + s.vat_number : ''].filter(Boolean);
+  doc.text(sl, W - M, 26, { align: 'right' });
+  // bill to + invoice facts
+  let y = 34;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...INK); doc.text('BILL TO', M, y);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+  const bt = [inv.bill_to_name, ...String(inv.bill_to_address || '').split(/\n|, /)].filter(Boolean); doc.text(bt, M, y + 5);
+  y = Math.max(y + 5 + bt.length * 4.6, 26 + sl.length * 3.8) + 4;
+  doc.autoTable({ startY: y, margin: { left: M, right: M }, theme: 'grid', styles: { fontSize: 9, cellPadding: 2.4, textColor: INK, lineColor: LINE, lineWidth: 0.1 }, headStyles: { fillColor: [239, 247, 245], textColor: INK, fontStyle: 'bold' },
+    head: [['Invoice number', 'Invoice date', 'Due date', inv.po_number ? 'Your PO' : 'Terms']],
+    body: [[inv.number || 'DRAFT', fd(inv.issue_date), fd(inv.due_date), inv.po_number || `${Math.round((new Date(inv.due_date) - new Date(inv.issue_date)) / 864e5) || 0} days`]] });
+  y = doc.lastAutoTable.finalY + 5;
+  doc.autoTable({ startY: y, margin: { left: M, right: M }, theme: 'striped', styles: { fontSize: 8.8, cellPadding: 2.3, textColor: INK }, headStyles: { fillColor: TEAL, textColor: 255 },
+    columnStyles: { 0: { cellWidth: 38 }, 2: { cellWidth: 22 }, 3: { cellWidth: 14, halign: 'right' }, 4: { cellWidth: 22, halign: 'right' }, 5: { cellWidth: 24, halign: 'right' } },
+    head: [['Site', 'Description', 'Completed', 'Qty', 'Rate', 'Amount']],
+    body: lines.map((l) => [l.site, l.description, fd(l.completed_on), String(+l.qty), gbp(l.unit_rate), gbp(l.amount)]) });
+  y = doc.lastAutoTable.finalY + 2;
+  const vatLabel = s.vat_registered ? `VAT at ${+inv.vat_rate}%` : 'VAT (not VAT registered)';
+  doc.autoTable({ startY: y, margin: { left: W - M - 80, right: M }, theme: 'plain', styles: { fontSize: 9.5, cellPadding: 1.8, textColor: INK }, columnStyles: { 1: { halign: 'right' } },
+    body: [['Subtotal', gbp(inv.subtotal)], [vatLabel, gbp(inv.vat)], [{ content: 'Total due', styles: { fontStyle: 'bold' } }, { content: gbp(inv.total), styles: { fontStyle: 'bold' } }]]
+      .concat(+inv.paid > 0 ? [['Paid', '-' + gbp(inv.paid)], [{ content: 'Balance due', styles: { fontStyle: 'bold' } }, { content: gbp(inv.balance), styles: { fontStyle: 'bold' } }]] : []) });
+  y = doc.lastAutoTable.finalY + 8;
+  // how to pay
+  y = ensure(doc, y, 34);
+  doc.setFillColor(239, 247, 245); doc.roundedRect(M, y, W - 2 * M, 28, 2, 2, 'F');
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.text('How to pay', M + 4, y + 6);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+  doc.text([`Bank transfer to ${s.bank_account_name || s.legal_name || ''}${s.bank_name ? ' (' + s.bank_name + ')' : ''}`, `Sort code ${s.bank_sort_code || '—'}   ·   Account number ${s.bank_account_no || '—'}`,
+    `Please use the reference ${inv.number || ''} and pay by ${fd(inv.due_date)}.`], M + 4, y + 12);
+  footer(doc, `Invoice ${inv.number || 'draft'}`);
+  const name = `Invoice-${inv.number || 'draft'}.pdf`;
+  if (mode === 'base64') return { name, data: doc.output('datauristring').split(',')[1] };
+  doc.save(name);
+}
