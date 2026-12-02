@@ -4,12 +4,12 @@ begin;
 drop trigger if exists job_to_billing on public.service_jobs;
 drop trigger if exists job_billing_delete on public.service_jobs;
 drop trigger if exists job_billing_deleted on public.service_jobs;
-drop view if exists public.billing_invoices_v;
-drop table if exists public.billing_lines, public.billing_drafts, public.rate_cards, public.billing_services, public.billing_accounts cascade;
+drop view if exists public.invoices_v;
+drop table if exists public.invoice_payments, public.billing_lines, public.invoices, public.rate_cards, public.billing_services, public.billing_accounts, public.billing_settings cascade;
 drop function if exists public.trg_job_to_billing(), public.trg_job_billing_delete(), public.trg_job_billing_deleted(), public.trg_billing_line_guard(),
-  public.trg_billing_line_total(), public.trg_rate_fill(), public.trg_rate_guard(), public.billing_draft_total(uuid), public.build_billing_drafts(),
-  public.approve_billing_draft(uuid), public.reopen_billing_draft(uuid), public.record_zoho_invoice(uuid,text,date,date),
-  public.record_invoice_payment(uuid,text,numeric,text), public.agreed_rate(uuid,uuid,date);
+  public.trg_billing_line_total(), public.trg_rate_fill(), public.trg_rate_guard(), public.trg_invoice_guard(), public.trg_billing_settings_guard(),
+  public.invoice_total(uuid), public.build_billing_drafts(), public.approve_invoice(uuid), public.cancel_invoice(uuid,text), public.mark_invoice_sent(uuid,text),
+  public.record_invoice_payment(uuid,numeric,date,text,text,text), public.remove_invoice_payment(uuid,text), public.agreed_rate(uuid,uuid,date);
 create or replace function public.guard_profile() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin

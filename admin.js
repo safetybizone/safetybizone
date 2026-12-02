@@ -8,7 +8,7 @@ import { assessmentPDF, signOffsPDF, ctlScore, raScore, ctlLabel } from './pdf.j
 import { photoStrip } from './photos.js';
 import { ccView, ccClick, ccTotals, ccAttention, fhrsChip, fhrsLow, fhrsRefreshStale, isSuper } from './compliance.js';
 import { svList, svView, svField, svClick, setSvQuery, FORMS } from './services.js';
-import { blView, blDraftView, blClick, canBill, billingCounts, loadBilling } from './billing.js';
+import { blView, blInvoiceView, blClick, canBill, billingCounts, loadBilling } from './billing.js';
 
 const S = { me: null, asCo: null, sel: new Set(), ccClient: '', q: '', fClient: '', fStatus: '', af: 'open', draft: null, logs: {}, sigs: {}, hq: '', hcat: '', cq: '', so: {}, tq: '', tsec: '', hzOpen: {}, hzProb: false, msigs: {}, sf: null, showStruct: {}, showArch: {}, chPick: null, lePick: null };
 let route = [];
@@ -318,7 +318,7 @@ export function adminView(r) {
     // Superadmin only: delete an issued certificate (with a reason; see compliance.js). The button sits beside "Certificate PDF".
     if (isSuper() && byId('service_jobs', p1)?.status === 'Issued') body = body.replace('>Certificate PDF</button>', `>Certificate PDF</button><button class="btn sm dng" data-act="ccDel" data-kind="job" data-id="${p1}">Delete certificate</button>`); }
   else if (p0 === 'billing' && BILL()) { active = 'billing'; title = 'Billing'; body = blView(p1); }
-  else if (p0 === 'billing-draft' && BILL()) { active = 'billing'; title = 'Billing'; body = blDraftView(p1); }
+  else if (p0 === 'invoice' && BILL()) { active = 'billing'; title = 'Billing'; body = blInvoiceView(p1); }
   else if (p0 === 'topics') { active = 'topics'; title = 'Topic library'; body = vTopics(); }
   else if (p0 === 'hazards') { active = 'hazards'; title = 'Hazard register'; body = vHazReg(); }
   else if (p0 === 'controls') { active = 'controls'; title = 'Control register'; body = vCtlReg(); }
