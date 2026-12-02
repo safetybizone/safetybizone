@@ -334,7 +334,7 @@ begin
   select * into le from legal_entities where client_id = inv.client_id order by created_at limit 1;
   terms := coalesce(a.payment_terms_days, bs.payment_terms_days);
   n := bs.next_number;
-  update billing_settings set next_number = next_number + 1, updated_at = now();
+  update billing_settings set next_number = next_number + 1, updated_at = now() where id;
   perform set_config('safetybiz.billing_fn','on',true);
   update invoices set vat_rate = case when bs.vat_registered then bs.vat_rate else 0 end where id = iid;
   perform invoice_total(iid);
@@ -456,6 +456,12 @@ create trigger billing_settings_guard before update on public.billing_settings f
 
 -- Security: billing users only. Company admins, managers and staff see nothing.
 revoke all on public.billing_settings, public.billing_accounts, public.billing_services, public.rate_cards, public.invoices, public.invoice_payments, public.billing_lines, public.invoices_v from anon;
+-- Table access for signed-in users (row-level security below decides what each one sees)
+grant select, insert, update, delete on public.billing_accounts, public.billing_services, public.rate_cards, public.billing_lines to authenticated;
+grant select, update on public.billing_settings to authenticated;
+grant select, update, delete on public.invoices to authenticated;
+grant select on public.invoice_payments, public.invoices_v to authenticated;
+grant all on public.billing_accounts, public.billing_services, public.rate_cards, public.billing_lines, public.billing_settings, public.invoices, public.invoice_payments, public.invoices_v to service_role;
 alter table public.billing_settings enable row level security;
 alter table public.billing_accounts enable row level security;
 alter table public.billing_services enable row level security;
