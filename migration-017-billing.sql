@@ -480,6 +480,9 @@ revoke execute on function public.is_billing(), public.agreed_rate(uuid,uuid,dat
 grant execute on function public.is_billing(), public.agreed_rate(uuid,uuid,date), public.build_billing_drafts(), public.approve_invoice(uuid),
   public.cancel_invoice(uuid,text), public.mark_invoice_sent(uuid,text), public.record_invoice_payment(uuid,numeric,date,text,text,text),
   public.remove_invoice_payment(uuid,text) to authenticated;
+-- trigger functions are never called directly
+revoke execute on function public.trg_job_to_billing(), public.trg_job_billing_delete(), public.trg_job_billing_deleted(),
+  public.trg_rate_fill(), public.trg_billing_line_total() from public, anon, authenticated;
 
 -- Existing work: every certificate already issued before billing went live becomes a line
 -- flagged for review ("may already be invoiced"). Safetybiz either confirms it
