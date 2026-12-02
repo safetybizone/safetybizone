@@ -18,8 +18,9 @@ const isSuper = () => !!window.__me?.is_super;
 export async function loadBilling(force) {
   if (S.loaded && !force) return;
   if (S.loading && !force) return S.loading;
-  S.loading = Promise.all(['billing_services', 'rate_cards', 'billing_lines', 'invoices_v', 'billing_accounts', 'invoice_payments', 'billing_settings'].map((t) => fetchAll(t)))
-    .then(([svc, rc, bl, iv, ba, ip, bs]) => { Object.assign(D, { billing_services: svc, rate_cards: rc, billing_lines: bl, invoices: iv, billing_accounts: ba, invoice_payments: ip }); S.settings = bs[0] || {}; S.loaded = true; })
+  S.loading = Promise.all(['billing_services', 'rate_cards', 'billing_lines', 'invoices_v', 'billing_accounts', 'invoice_payments', 'billing_settings'].map((t) => fetchAll(t))
+    .concat(['billing_deals', 'billing_deal_services'].map((t) => fetchAll(t).catch(() => []))))
+    .then(([svc, rc, bl, iv, ba, ip, bs, dl, dls]) => { Object.assign(D, { billing_services: svc, rate_cards: rc, billing_lines: bl, invoices: iv, billing_accounts: ba, invoice_payments: ip, billing_deals: dl, billing_deal_services: dls }); S.settings = bs[0] || {}; S.loaded = true; })
     .catch((e) => toast(niceError(e), true)).finally(() => { S.loading = null; });
   return S.loading;
 }
@@ -42,6 +43,12 @@ const lineRef = (l) => (job(l) ? `<a href="#/service/${jid(l)}">${esc(job(l).cer
 const lineText = (l) => (l.description || svcName(l.service_id)) + (job(l) ? ` (${job(l).cert_no})` : '');
 const lines = (f) => rows('billing_lines').filter(f);
 const acctOf = (cid) => rows('billing_accounts').find((a) => a.client_id === cid);
+const dealSvcs = (did) => rows('billing_deal_services').filter((x) => x.deal_id === did).map((x) => x.service_id);
+const dealsFor = (cid) => rows('billing_deals').filter((d) => !d.client_id || d.client_id === cid).sort((a, b) => a.name.localeCompare(b.name));
+// sites on a draft where a deal would save money and isn't applied yet
+const dealSites = (i, d) => { const sv = dealSvcs(d.id), ls = invLines(i.id); if (sv.length < 2) return [];
+  return [...new Set(ls.map((l) => l.site_id))].filter((st) => { const at = ls.filter((l) => l.site_id === st && sv.includes(l.service_id));
+    return sv.every((v) => at.some((l) => l.service_id === v)) && at.reduce((t, l) => t + +l.amount, 0) > +d.price && !ls.some((l) => l.deal_id === d.id && l.site_id === st); }); };
 const isDisc = (l) => byId('billing_services', l.service_id)?.code === 'discount';
 const invLines = (iid) => lines((l) => l.invoice_id === iid).sort((a, b) => isDisc(a) - isDisc(b) || sName(a.site_id).localeCompare(sName(b.site_id)) || svcName(a.service_id).localeCompare(svcName(b.service_id)));
 const pays = (iid) => rows('invoice_payments').filter((p) => p.invoice_id === iid).sort((a, b) => a.paid_on.localeCompare(b.paid_on));
@@ -113,6 +120,7 @@ export function blInvoiceView(id) {
   return `<div class="page"><p><a href="#/billing/${draft ? 'drafts' : 'invoices'}">← ${draft ? 'Drafts' : 'Invoices'}</a></p>
   <div class="sect"><div><h2>${title}</h2><p class="hint">Work completed ${fd(i.work_date)} · ${ls.length} line${ls.length === 1 ? '' : 's'} across ${sites.size} site${sites.size === 1 ? '' : 's'} · ${stateTag(i)}</p></div><div class="row">${acts}</div></div>
   ${facts}
+  ${draft ? (() => { const av = dealsFor(i.client_id).filter((d) => d.active && dealSites(i, d).length); return av.length ? `<div class="panel" style="margin-bottom:16px"><b>Deal available.</b> ${av.map((d) => `${esc(d.name)}: ${money(d.price)} per site (${dealSites(i, d).length} site${dealSites(i, d).length === 1 ? '' : 's'}) <button class="btn sm pri" data-act="blDealApply" data-id="${id}" data-d="${d.id}">Apply deal</button>`).join('<br>')}</div>` : ''; })() : ''}
   ${draft && !settingsReady() ? '<div class="panel" style="margin-bottom:16px">Safetybiz\'s invoice details aren\'t complete yet, so this draft can\'t be approved. A superadmin fills them in under <a href="#/billing/settings">Settings</a>.</div>' : ''}
   <div class="tw"><table class="stack"><thead><tr><th>Site</th><th>Service</th><th>Completed</th><th>Reference</th><th style="text-align:right">Qty</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th>${draft ? '<th></th>' : ''}</tr></thead><tbody>
   ${ls.map((l) => `<tr><td data-l="Site"><b>${l.site_id ? esc(sName(l.site_id)) : ''}</b></td><td data-l="Service">${esc(l.description || svcName(l.service_id))}${l.description ? `<br><span class="muted">${esc(svcName(l.service_id))}</span>` : ''}</td><td data-l="Completed">${fd(l.completed_on)}</td><td data-l="Reference">${lineRef(l)}</td>
@@ -161,7 +169,31 @@ function vRates() {
     <label class="full">Invoice address<textarea data-ba="billing_address|${cid}" placeholder="${esc(cl.registered_address || cl.address || '')}" style="min-height:60px">${esc(acct.billing_address || '')}</textarea></label>
     <label>Payment terms (days)<input type="number" min="0" max="365" value="${esc(acct.payment_terms_days ?? S.settings?.payment_terms_days ?? 30)}" data-ba="payment_terms_days|${cid}"></label>
     <label>Purchase order number <span class="muted">(optional)</span><input value="${esc(acct.po_number || '')}" data-ba="po_number|${cid}"></label>
-    <label>Xero contact ID <span class="muted">(for Phase 2, optional)</span><input value="${esc(acct.xero_contact_id || '')}" data-ba="xero_contact_id|${cid}"></label></div></div>${svcPanel}`;
+    <label>Xero contact ID <span class="muted">(for Phase 2, optional)</span><input value="${esc(acct.xero_contact_id || '')}" data-ba="xero_contact_id|${cid}"></label></div></div>${dealPanel(cid)}${svcPanel}`;
+}
+
+function dealPanel(cid) {
+  const ds = dealsFor(cid);
+  return `<div class="panel" style="margin-top:16px"><div class="sect" style="margin:0 0 8px"><div><h3 style="font-size:16px">Deals</h3><p class="hint" style="margin:0">A bundled price for services done together at a site, e.g. extinguishers + PAT testing for £90. On a draft invoice, <b>Apply deal</b> adds the saving as a minus line.</p></div><button class="btn sm" data-act="blDeal" data-c="${cid}">+ Add deal</button></div>
+  ${ds.length ? `<div class="tw"><table class="mini"><tbody>${ds.map((d) => `<tr${d.active ? '' : ' style="opacity:.55"'}><td><b>${esc(d.name)}</b><br><span class="muted">${dealSvcs(d.id).map((v) => esc(svcName(v))).join(' + ')}</span></td><td style="white-space:nowrap"><b>${money(d.price)}</b> <span class="muted">per site</span></td><td>${d.client_id ? '<span class="tag">This organisation</span>' : '<span class="tag k-brand">All organisations</span>'}${d.active ? '' : ' <span class="tag">Off</span>'}</td><td><button class="btn sm ghost" data-act="blDealTog" data-id="${d.id}">${d.active ? 'Switch off' : 'Switch on'}</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">No deals yet.</p>'}</div>`;
+}
+function dealModal(cid) {
+  const sv = rows('billing_services').filter((s) => s.active).sort((a, b) => a.name.localeCompare(b.name));
+  openModal(`<h3>Add a deal</h3><p class="hint" style="margin-top:0">When a site has all the ticked services on the same invoice, together they cost the deal price. Prices are before VAT.</p><div class="g2">
+  <label class="full">Name<input id="dl-n" placeholder="e.g. Extinguishers + PAT"></label>
+  <div class="full"><b style="font-size:13px">Services in the deal</b>${sv.map((s) => `<label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" data-dls value="${s.id}" style="width:auto"> ${esc(s.name)}</label>`).join('')}</div>
+  <label>Deal price per site (£)<input id="dl-p" type="number" min="0" step="0.01"></label>
+  <label>For<select id="dl-c"><option value="${cid}">${esc(cName(cid))} only</option><option value="">All organisations</option></select></label></div>${btnRow('Cancel', 'blDealSave', '', 'Save deal')}`);
+}
+async function dealSave() {
+  const n = $('#dl-n').value.trim(), p = $('#dl-p').value, c = $('#dl-c').value || null, sv = [...document.querySelectorAll('[data-dls]:checked')].map((x) => x.value);
+  if (!n || p === '' || +p < 0) return toast('Give the deal a name and a price', true);
+  if (sv.length < 2) return toast('Tick at least two services', true);
+  closeModal();
+  const { data, error } = await sb.from('billing_deals').insert({ name: n, price: +p, client_id: c }).select().single();
+  if (error) return toast(niceError(error), true);
+  const { error: e2 } = await sb.from('billing_deal_services').insert(sv.map((v) => ({ deal_id: data.id, service_id: v })));
+  if (e2) return toast(niceError(e2), true); toast('Deal saved'); reload();
 }
 
 const SET_FIELDS = [['legal_name', 'Legal name', 'Safetybiz Ltd'], ['trading_name', 'Trading name', 'Safetybiz'], ['address', 'Address', 'Linton Avenue, Quedgeley, Gloucester GL2 2HR', 'area'], ['company_number', 'Company number', ''],
@@ -361,6 +393,10 @@ export async function blClick(d, btn) {
     case 'blLine': lineModal(i); return true;
     case 'blLineSave': await lineSave(d.id); return true;
     case 'blDisc': discModal(i); return true;
+    case 'blDeal': dealModal(d.c); return true;
+    case 'blDealSave': await dealSave(); return true;
+    case 'blDealTog': { const x = byId('billing_deals', d.id); const { error } = await sb.from('billing_deals').update({ active: !x.active }).eq('id', d.id); if (error) toast(niceError(error), true); else toast(x.active ? 'Deal switched off' : 'Deal switched on'); await reload(); return true; }
+    case 'blDealApply': await rpc('apply_deal', { iid: d.id, did: d.d }, (n) => `Deal applied to ${n} site${n === 1 ? '' : 's'}`); return true;
     case 'blDiscSave': await discSave(d.id); return true;
     case 'blLineDel': if (await confirmBox('Remove this line from the draft invoice?', 'Remove')) { const { error } = await sb.from('billing_lines').delete().eq('id', d.id); if (error) toast(niceError(error), true); else toast('Line removed'); await reload(); } return true;
     case 'blHold': if (await confirmBox('Take this line off the draft invoice? It goes back to To bill for review.', 'Take out')) await upLine({ invoice_id: null, status: 'needs_review', review_reason: 'Taken out of a draft' }, 'Taken out'); return true;
