@@ -334,7 +334,7 @@ begin
   select * into le from legal_entities where client_id = inv.client_id order by created_at limit 1;
   terms := coalesce(a.payment_terms_days, bs.payment_terms_days);
   n := bs.next_number;
-  update billing_settings set next_number = next_number + 1, updated_at = now();
+  update billing_settings set next_number = next_number + 1, updated_at = now() where id;
   perform set_config('safetybiz.billing_fn','on',true);
   update invoices set vat_rate = case when bs.vat_registered then bs.vat_rate else 0 end where id = iid;
   perform invoice_total(iid);
