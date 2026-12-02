@@ -516,8 +516,16 @@ async function siteSave() {
     for (const b of want.filter((x) => !have.includes(x))) { const r = { site_id: id, brand_id: b }; await queue(() => sb.from('site_brands').insert(r)); rows('site_brands').push(r); }
     const fresh = await fetchAll('sites', '*', (q) => q.eq('id', id)); if (fresh[0]) D.sites = rows('sites').filter((x) => x.id !== id).concat(fresh);
     S.sf = null; toast(f._id === 'new' ? 'Site added' : 'Saved');
-    if (f._id === 'new') location.hash = '#/site/' + id; else window.__render();
+    if (f._id === 'new') { location.hash = '#/site/' + id; notifyNewSite(id); } else window.__render();
   } catch (e) { toast(niceError(e), true); }
+}
+// Tell the organisation's company administrators about a site Safetybiz has just added (edge function notify-new-site).
+async function notifyNewSite(id) {
+  try {
+    const { data, error } = await sb.functions.invoke('notify-new-site', { body: { site_id: id, link: location.origin + location.pathname } });
+    if (error || !data?.ok) return toast('Site added, but the organisation was not emailed: ' + (data?.error || error?.message || 'unknown error'), true);
+    if (data.to?.length) toast('Site added · emailed ' + data.to.join(', '));
+  } catch (e) { toast('Site added, but the organisation was not emailed', true); }
 }
 function inviteModal(clientId, role = 'staff', siteId = '') {
   const sites = liveSites(clientId);

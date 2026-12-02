@@ -42,6 +42,7 @@ Security is enforced by the database itself (Postgres row-level security), not b
 | `functions/fsa/index.ts` | Edge function `fsa` that looks up food hygiene ratings (deploy with JWT verification on). |
 | `functions/companies-house/index.ts` | Edge function `companies-house` (Companies House lookups; needs the secret `CH_API_KEY`). |
 | `functions/invite-user/index.ts` | Edge function `invite-user` (invitation or sign-in link email to a person the caller may manage). |
+| `functions/notify-new-site/index.ts` | Edge function `notify-new-site`: when Safetybiz adds a site, emails the organisation's company administrators (or its contact email if it has none). Uses the Resend secret `RESEND_API_KEY`; optional `NOTIFY_FROM` and `NOTIFY_REPLY_TO`. Deploy with JWT verification on. |
 | `email-templates/` | Branded Supabase email templates (Invite, Magic link, Reset password) and `build.py` that generates them. Paste each into Supabase → Authentication → Emails → Templates. Their links open the app's Continue page, so email scanners can't use up one-time links. |
 | `seed.sql` | The Safetybiz starter library: 184 topics, 70 hazards, 317 controls. |
 | `topic-library.csv`, `registers.csv` | The library as spreadsheets, for review. |
