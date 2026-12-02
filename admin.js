@@ -9,11 +9,13 @@ import { photoStrip } from './photos.js';
 import { ccView, ccClick, ccTotals, ccAttention, fhrsChip, fhrsLow, fhrsRefreshStale, isSuper } from './compliance.js';
 import { svList, svView, svField, svClick, setSvQuery, FORMS } from './services.js';
 
-const S = { me: null, asCo: null, sel: new Set(), ccClient: '', q: '', fClient: '', fStatus: '', af: 'open', draft: null, logs: {}, sigs: {}, hq: '', hcat: '', cq: '', so: {}, tq: '', tsec: '', hzOpen: {}, hzProb: false, sf: null, showStruct: {}, showArch: {}, chPick: null, lePick: null };
+const S = { me: null, asCo: null, sel: new Set(), ccClient: '', q: '', fClient: '', fStatus: '', af: 'open', draft: null, logs: {}, sigs: {}, hq: '', hcat: '', cq: '', so: {}, tq: '', tsec: '', hzOpen: {}, hzProb: false, msigs: {}, sf: null, showStruct: {}, showArch: {}, chPick: null, lePick: null };
 let route = [];
 // Company administrators (client_admin) use this same builder, limited by the database to their own company.
 // A Safetybiz admin can "Open as company" (S.asCo): the builder then shows only that company, as its administrator sees it.
-const CO = () => S.me.role === 'client_admin' || !!S.asCo;
+// Managers (B2) edit their own sites' risk assessments in the same screens, limited by the database to those sites.
+const MGR = () => S.me.role === 'manager';
+const CO = () => S.me.role === 'client_admin' || MGR() || !!S.asCo;
 const SUPER = () => S.me.role === 'admin' && !!S.me.is_super && !S.asCo;
 const myCo = () => S.asCo || S.me.client_id;
 // Who may add, change and remove people (see the Permission master sheet): superadmins and company administrators.
@@ -157,26 +159,35 @@ async function leSave() {
   window.__render();
 }
 // ---------- load ----------
+const PUB_COLS = 'id,assessment_id,client_id,site_id,version,note,published_at,published_by,released_at';
+const MS_COLS = 'id,assessment_id,version,user_id,site_id,full_name,job_title,statement,signed_at';
 export async function loadAdmin(me) {
   S.me = me; window.__me = me;
   const ackCols = 'id,assessment_id,version,user_id,email,full_name,job_title,method,site_id,statement,acknowledged_at';
-  const [clients, sites, invites, profiles, hreg, creg, hrc, ras, hz, ctl, acts, audits, pubs, acks, topics, thz, tct, cdt, sdocs, fhist, units, svjobs, ents, sbrands, smgrs, btypes] = await Promise.all([
+  const [clients, sites, invites, profiles, hreg, creg, hrc, ras, hz, ctl, acts, audits, pubs, acks, topics, thz, tct, cdt, sdocs, fhist, units, svjobs, ents, sbrands, smgrs, btypes, msigns] = await Promise.all([
     fetchAll('clients'), fetchAll('sites'), fetchAll('portal_invites'), fetchAll('profiles'), fetchAll('hazard_register'), fetchAll('control_register'),
     fetchAll('hazard_register_controls'), fetchAll('assessments'), fetchAll('assessment_hazards'), fetchAll('assessment_controls'), fetchAll('actions'),
-    fetchAll('audits'), fetchAll('published_assessments', 'id,assessment_id,client_id,site_id,version,note,published_at,published_by'), fetchAll('acknowledgements', ackCols),
+    fetchAll('audits'), fetchAll('published_assessments', PUB_COLS), fetchAll('acknowledgements', ackCols),
     fetchAll('topic_library'), fetchAll('topic_hazards'), fetchAll('topic_controls'), fetchAll('compliance_doc_types'), fetchAll('site_documents'),
-    fetchAll('site_fhrs_history'), fetchAll('org_units'), fetchAll('service_jobs'), fetchAll('legal_entities'), fetchAll('site_brands'), fetchAll('site_managers', 'site_id,invite_id,created_at'), fetchAll('business_types'),
+    fetchAll('site_fhrs_history'), fetchAll('org_units'), fetchAll('service_jobs'), fetchAll('legal_entities'), fetchAll('site_brands'), fetchAll('site_managers', 'site_id,invite_id,created_at'), fetchAll('business_types'), fetchAll('manager_signoffs', MS_COLS),
   ]);
   Object.assign(D, { clients, sites, portal_invites: invites, profiles, hazard_register: hreg, control_register: creg, hazard_register_controls: hrc, assessments: ras,
-    assessment_hazards: hz, assessment_controls: ctl, actions: acts, audits, published_assessments: pubs, acknowledgements: acks, topic_library: topics, topic_hazards: thz, topic_controls: tct, compliance_doc_types: cdt, site_documents: sdocs, site_fhrs_history: fhist, org_units: units, service_jobs: svjobs, legal_entities: ents, site_brands: sbrands, site_managers: smgrs, business_types: btypes });
+    assessment_hazards: hz, assessment_controls: ctl, actions: acts, audits, published_assessments: pubs, acknowledgements: acks, topic_library: topics, topic_hazards: thz, topic_controls: tct, compliance_doc_types: cdt, site_documents: sdocs, site_fhrs_history: fhist, org_units: units, service_jobs: svjobs, legal_entities: ents, site_brands: sbrands, site_managers: smgrs, business_types: btypes, manager_signoffs: msigns });
   if (S.asCo) viewAs(S.asCo);
+}
+// Managers (B2): the portal is loaded first; this adds what the risk assessment screens need. The database limits every table to their sites.
+export async function loadMgrEditor(me) {
+  S.me = me; window.__me = me;
+  const t = ['assessments', 'assessment_hazards', 'assessment_controls', 'hazard_register', 'control_register', 'hazard_register_controls', 'topic_library', 'topic_hazards', 'topic_controls', 'audits', 'business_types', 'site_managers', 'site_brands'];
+  const got = await Promise.all(t.map((x) => fetchAll(x)).concat([fetchAll('manager_signoffs', MS_COLS)]));
+  t.forEach((x, i) => (D[x] = got[i])); D.manager_signoffs = got[t.length];
 }
 // Keep only one company's records in memory (Open as company).
 function viewAs(cid) {
   const raIds = new Set(rows('assessments').filter((a) => a.client_id === cid).map((a) => a.id));
   const byClient = ['clients', 'sites', 'org_units', 'legal_entities', 'portal_invites', 'assessments', 'published_assessments', 'site_documents', 'site_fhrs_history', 'service_jobs'];
   byClient.forEach((t) => (D[t] = rows(t).filter((r) => (t === 'clients' ? r.id : r.client_id) === cid)));
-  ['assessment_hazards', 'assessment_controls', 'actions', 'audits', 'acknowledgements'].forEach((t) => (D[t] = rows(t).filter((r) => raIds.has(r.assessment_id) || (t === 'actions' && r.site_id && byId('sites', r.site_id)))));
+  ['assessment_hazards', 'assessment_controls', 'actions', 'audits', 'acknowledgements', 'manager_signoffs'].forEach((t) => (D[t] = rows(t).filter((r) => raIds.has(r.assessment_id) || (t === 'actions' && r.site_id && byId('sites', r.site_id)))));
   D.service_jobs = rows('service_jobs').filter((j) => j.status === 'Issued');
   const sids = new Set(rows('sites').map((x) => x.id)); D.site_brands = rows('site_brands').filter((x) => sids.has(x.site_id)); D.site_managers = rows('site_managers').filter((x) => sids.has(x.site_id));
   const secs = byId('clients', cid)?.sectors || [];
@@ -279,7 +290,11 @@ export function adminView(r) {
     { k: 'signoffs', href: 'signoffs', icon: 'sign', label: 'Sign-offs' },
     { k: 'team', href: 'team', icon: 'team', label: 'Team and administrators' },
   ];
-  if (CO()) {
+  if (MGR()) {
+    // Managers keep their own menu (portal.js); only the risk assessment screens come from here.
+    nav.splice(0, nav.length, { k: 'home', href: '', icon: 'dash', label: 'Dashboard' }, { k: 'sites', href: 'sites', icon: 'site', label: 'Assigned sites' }, { k: 'ras', href: 'ras', icon: 'ra', label: 'Risk assessments' },
+      { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre' }, { k: 'actions', href: 'actions', icon: 'acts', label: 'Actions' }, { k: 'staff', href: 'staff', icon: 'team', label: 'People' }, { k: 'records', href: 'records', icon: 'sign', label: 'Sign-offs' });
+  } else if (CO()) {
     // Company administrators: Dashboard, Sites, Risk assessments, Compliance centre, Actions, People, Sign-offs, Settings.
     const by = Object.fromEntries(nav.map((n) => [n.k, n])), pend = pendingSites(myCo()).length;
     nav.splice(0, nav.length, by.dash, { k: 'sites', href: 'sites', icon: 'site', label: 'Sites', c: pend ? pend + ' pending' : '' }, by.ras, by.compliance, by.actions,
@@ -307,7 +322,7 @@ export function adminView(r) {
   else if (p0 === 'team') { active = 'team'; title = 'Team and administrators'; body = vTeam(); }
   else body = vDash();
   const right = S.asCo ? `<span class="asbar">Viewing as <b>${esc(cName(S.asCo))}</b> — what their company administrator sees<button class="btn sm" data-act="exitAs">Exit</button></span>` : '';
-  return shell({ nav, active, title, body, right, me: { group: CO() ? (byId('clients', myCo())?.name || 'COMPANY').toUpperCase() : 'RISK MANAGEMENT', name: S.me.full_name || S.me.email, sub: CO() ? 'Company administrator' : SUPER() ? 'Superadmin' : 'Administrator' } });
+  return shell({ nav, active, title, body, right, me: { group: CO() ? (byId('clients', myCo())?.name || 'COMPANY').toUpperCase() : 'RISK MANAGEMENT', name: S.me.full_name || S.me.email, sub: MGR() ? 'Manager' : CO() ? 'Company administrator' : SUPER() ? 'Superadmin' : 'Administrator' } });
 }
 
 // ---------- dashboard ----------
@@ -616,8 +631,8 @@ function vRA(id, tab) {
   if (a.is_master && ['actions', 'audits', 'publish'].includes(tab)) tab = 'brandsites';
   if (a.is_master && CO() && tab !== 'brandsites') tab = 'mview';
   const fn = { details: tDetails, hazards: tHazards, controls: tHazards, rating: tRating, summary: tSummary, actions: tActions, audits: tAudits, publish: tPublish, history: tHistory, brandsites: tBrandSites, mview: tMasterView }[tab] || tDetails;
-  return `<div class="head"><div class="row"><a class="btn sm ghost" href="#/ras">← Risk assessments</a><div class="row sp"><button class="btn sm" data-act="pdf" data-id="${id}">Export PDF</button><button class="btn sm" data-act="dupRA" data-id="${id}">Copy to other sites</button>${a.is_master && CO() ? '' : `<button class="btn sm dng" data-act="delRA" data-id="${id}">Delete</button>`}</div></div>
-  <h2>${esc(a.title || 'Untitled risk assessment')}</h2><div class="meta"><b style="color:var(--ink)">${esc(a.ref)}</b><span>${esc(cName(a.client_id))} · ${esc(raWhere(a))}</span>${a.is_master ? '<span class="tag k-brand">Brand master</span>' : statusTag(a.status) + pubTag(a)}${a.master_id && byId('assessments', a.master_id) ? `<a class="tag" href="#/ra/${a.master_id}/brandsites">From brand master</a>` : ''}${(() => { const k = raK(a); return `<span>Flagged <b style="color:${k.f ? 'var(--vh)' : 'var(--ink)'}">${k.f}</b></span><span>Actions <b style="color:var(--ink)">${raActs(a.id).filter((x) => x.status !== 'Done').length}</b></span>`; })()}${a.approved_at ? '<span class="tag ok">Complete</span>' : '<span class="tag warn">Incomplete</span>'}<span>Renewal <b class="${a.review_date && a.review_date < today() ? 'od-t' : ''}">${fd(a.review_date)}</b></span></div>
+  return `<div class="head"><div class="row"><a class="btn sm ghost" href="#/ras">← Risk assessments</a><div class="row sp"><button class="btn sm" data-act="pdf" data-id="${id}">Export PDF</button><button class="btn sm" data-act="dupRA" data-id="${id}">Copy to other sites</button>${(a.is_master && CO()) || (MGR() && a.published_version) ? '' : `<button class="btn sm dng" data-act="delRA" data-id="${id}">Delete</button>`}</div></div>
+  <h2>${esc(a.title || 'Untitled risk assessment')}</h2><div class="meta"><b style="color:var(--ink)">${esc(a.ref)}</b><span>${esc(cName(a.client_id))} · ${esc(raWhere(a))}</span>${a.is_master ? '<span class="tag k-brand">Brand master</span>' : statusTag(a.status) + pubTag(a)}${a.master_id && byId('assessments', a.master_id) ? `<a class="tag" href="#/ra/${a.master_id}/brandsites">From brand master</a>` : ''}${(() => { const k = raK(a); return `<span>Flagged <b style="color:${k.f ? 'var(--vh)' : 'var(--ink)'}">${k.f}</b></span><span>Actions <b style="color:var(--ink)">${raActs(a.id).filter((x) => x.status !== 'Done').length}</b></span>`; })()}${a.is_master ? '' : signChip(a)}<span>Renewal <b class="${a.review_date && a.review_date < today() ? 'od-t' : ''}">${fd(a.review_date)}</b></span></div>
   <nav class="tabs">${tabs.map(([k, l, n]) => `<a href="#/ra/${id}/${k}" class="${tab === k ? 'on' : ''}">${l}${n != null ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</nav></div><div class="page">${fn(a)}</div>`;
 }
 function tDetails(a) {
@@ -705,17 +720,13 @@ function actionModal(a, hid) {
   <div class="ft"><button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="actSave">Raise action</button></div>`);
 }
 function tSummary(a) {
-  const k = raK(a), now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const k = raK(a), v = a.locked_version || 0, sg = v ? raSigns(a.id, v) : [];
   return `<div class="panel"><h3 style="font-size:16px;margin-bottom:10px">Summary</h3>${area(`assessments|${a.id}|summary`, a.summary, 'Comments')}
   <p class="hint">${k.f} flagged${k.gaps ? ` (${k.gaps} hazard${k.gaps > 1 ? 's' : ''} with no controls)` : ''} · ${raActs(a.id).filter((x) => x.status !== 'Done').length} open actions.</p></div>
-  <div class="panel"><div class="sect"><h3>Approval</h3>${a.approved_at ? '<span class="tag ok">Complete</span>' : '<span class="tag warn">Incomplete</span>'}</div>
-  ${a.approved_at ? `<div class="g2"><div><span class="muted">Approved by</span><br><b>${esc(a.approved_by)}</b></div><div><span class="muted">Date and time of approval</span><br><b>${ft(a.approved_at)}</b></div>
-  <div class="full"><span class="muted">Approver's signature</span><br>${a.approval_signature ? `<img src="${esc(a.approval_signature)}" alt="Approver's signature" style="max-width:320px;border:1px solid var(--line);border-radius:6px;background:#fff">` : '—'}</div></div>
-  <div class="row" style="margin-top:12px"><button class="btn sm" data-act="unapprove">Remove approval</button><span class="muted">Remove it to change and approve again.</span></div>`
-    : `<div class="g2"><label>Approver's name<input id="ap-by" value="${esc(S.me.full_name || '')}"></label><label>Date and time of approval<input id="ap-at" type="datetime-local" value="${now}"></label></div>
-  <label style="margin-top:12px">Approver's signature<canvas class="sigpad" id="sg-pad" aria-label="Signature pad"></canvas></label>
-  <div class="row" style="margin-top:8px"><button class="btn sm" type="button" id="sg-clear">Clear signature</button><button class="btn pri sp" data-act="approve">Approve assessment</button></div>`}</div>
-  <p class="hint">Approval marks the assessment Complete on the PDF. Publishing to the client is separate — see <a href="#/ra/${a.id}/publish">Publish and sign-offs</a>.</p>`;
+  <div class="panel"><div class="sect"><h3>Manager sign-off</h3>${sg.length ? `<span class="tag ok">Signed off v${v}</span>` : '<span class="tag warn">Not signed off</span>'}</div>
+  <p class="hint" style="margin-top:0">A draft is never signed. Lock a version on <a href="#/ra/${a.id}/publish">Publish and sign-offs</a>, and the site's managers or the company administrator sign that version. Staff acknowledgements are recorded separately.</p>
+  ${sg.map((x) => `<div class="li"><span class="tag ok">v${x.version}</span><span><b>${esc(x.full_name)}</b>${x.job_title ? ', ' + esc(x.job_title) : ''}<br><span class="muted">Signed ${ft(x.signed_at)}</span></span></div>`).join('')}
+  ${a.approved_at ? `<div style="margin-top:12px"><span class="muted">Earlier approval (before version sign-off)</span><br><b>${esc(a.approved_by)}</b> · ${ft(a.approved_at)}${a.approval_signature ? `<br><img src="${esc(a.approval_signature)}" alt="Approver's signature" style="max-width:260px;margin-top:6px;border:1px solid var(--line);border-radius:6px;background:#fff">` : ''}${CO() ? '' : '<div class="row" style="margin-top:8px"><button class="btn sm" data-act="unapprove">Remove earlier approval</button></div>'}</div>` : ''}</div>`;
 }
 function tActions(a) {
   const list = raActs(a.id).sort((x, y) => (x.status === 'Done') - (y.status === 'Done') || String(x.due_date || '9').localeCompare(String(y.due_date || '9')));
@@ -744,21 +755,45 @@ function tAudits(a) {
   ${list.length ? list.map((u) => `<details class="panel"><summary style="cursor:pointer;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><b style="font-size:22px;color:${ocol(u.score)}">${u.score}%</b><b>${esc(u.outcome)}</b><span class="muted">${fd(u.audit_date)} · ${esc(u.auditor || person(u.created_by))}</span></summary>${u.summary ? `<p>${esc(u.summary)}</p>` : ''}<ul>${(u.items || []).map((it) => `<li>${esc(it.q)} — <b>${esc(it.a || 'Not answered')}</b>${it.note ? ': ' + esc(it.note) : ''}</li>`).join('')}</ul></details>`).join('')
     : empty('No audits yet', 'Audit the assessment on site against a checklist and get a score.', '')}`;
 }
+// Versions (B2): a version is locked (frozen, not visible to staff), optionally signed off by managers, then published to staff.
+const raSigns = (aid, v) => rows('manager_signoffs').filter((x) => x.assessment_id === aid && (v == null || x.version === v)).sort((x, y) => (y.signed_at || '').localeCompare(x.signed_at || ''));
+const nextVer = (a) => Math.max(a.locked_version || 0, a.published_version || 0) + 1;
+const lockedWaiting = (a) => ((a.locked_version || 0) > (a.published_version || 0) ? a.locked_version : 0);
+const canMgrSign = () => !S.asCo && (S.me.role === 'client_admin' || MGR());
+const mgrStatement = (v) => `I have reviewed version ${v} of this risk assessment and, as a manager responsible for this site, I confirm it is suitable and sufficient for the activities it covers.`;
+const signChip = (a) => { const v = a.locked_version || 0, n = v ? raSigns(a.id, v).length : 0; return n ? `<span class="tag ok">Signed off v${v}</span>` : a.approved_at ? '<span class="tag ok">Complete</span>' : `<span class="tag warn">${v ? `v${v} not signed off` : 'Not signed off'}</span>`; };
+async function refreshPubs(aid) { D.published_assessments = rows('published_assessments').filter((x) => x.assessment_id !== aid).concat(await fetchAll('published_assessments', MGR() ? '*' : PUB_COLS, (q) => q.eq('assessment_id', aid))); }
+async function loadMsigs(aid) {
+  S.msigs[aid] = {};
+  const { data } = await sb.from('manager_signoffs').select('id,signature').eq('assessment_id', aid);
+  (data || []).forEach((r) => (S.msigs[aid][r.id] = r.signature && r.signature.startsWith('data:image/') ? r.signature : ''));
+  if (route[0] === 'ra' && route[1] === aid) window.__render();
+}
 function tPublish(a) {
-  const pubs = raPubs(a.id), acks = raAcks(a.id), aud = audienceFor(a), cur = a.published_version;
+  const pubs = raPubs(a.id), acks = raAcks(a.id), aud = audienceFor(a), cur = a.published_version, wait = lockedWaiting(a), nv = nextVer(a);
   const signedBy = new Set(acks.filter((k) => k.version === cur && k.method === 'Own account').map((k) => k.user_id));
   const prof = (email) => rows('profiles').find((p) => p.email === email);
   if (!S.sigs[a.id]) loadSigs(a.id);
-  return `<div class="g2"><div class="panel"><h3 style="font-size:16px;margin-bottom:8px">Publish to the client portal</h3>
-  <p class="muted" style="margin-top:0">${cur ? `The client can see <b>version ${cur}</b>, published ${ft(pubs[0]?.published_at)}. After changes, publish a new version — staff will be asked to sign again.` : 'Not published yet. The client sees nothing until you publish.'}</p>
+  if (!S.msigs[a.id]) loadMsigs(a.id);
+  const sv = a.locked_version || 0, ms = sv ? raSigns(a.id, sv) : [], mine = ms.some((x) => x.user_id === S.me.id), msig = S.msigs[a.id] || {};
+  const verRow = (p) => { const n = raSigns(a.id, p.version).length; return `<div class="li"><span class="tag ${p.released_at ? 'ok' : 'warn'}">v${p.version}</span><span>${p.released_at ? `Published ${ft(p.released_at)}` : `Locked ${ft(p.published_at)} · not visible to staff`} · ${esc(person(p.published_by))}${n ? ` · ${n} manager sign-off${n > 1 ? 's' : ''}` : ''}${p.note ? '<br><span class="muted">' + esc(p.note) + '</span>' : ''}</span></div>`; };
+  return `<div class="g2"><div class="panel"><h3 style="font-size:16px;margin-bottom:8px">Versions</h3>
+  <p class="muted" style="margin-top:0">${cur ? `Staff see <b>version ${cur}</b>, published ${ft(pubs.find((p) => p.version === cur)?.released_at || pubs.find((p) => p.version === cur)?.published_at)}.` : 'Not published yet: staff see nothing until a version is published.'}${wait ? ` <b>Version ${wait}</b> is locked and not visible to staff yet.` : ''}</p>
   <label>Note for this version (optional)<input id="pub-note" placeholder="e.g. Added lone working controls"></label>
-  <div class="row" style="margin-top:12px"><button class="btn pri" data-act="publish" data-id="${a.id}">${cur ? 'Publish version ' + (cur + 1) : 'Publish version 1'}</button>${a.status === 'Draft' ? '<span class="muted">Status will change to Active.</span>' : ''}</div>
-  ${pubs.length ? `<h4 style="margin:16px 0 6px">Versions</h4>${pubs.map((p) => `<div class="li"><span class="tag ok">v${p.version}</span><span>${ft(p.published_at)} · ${esc(person(p.published_by))}${p.note ? '<br><span class="muted">' + esc(p.note) + '</span>' : ''}</span></div>`).join('')}` : ''}</div>
-  <div class="panel"><div class="sect"><h3>Who has signed version ${cur || '–'}</h3>${PEOPLE_OK() ? `<button class="btn sm" data-act="invite" data-client="${a.client_id}">+ Portal user</button>` : ''}</div>
+  <div class="row" style="margin-top:12px">${wait ? `<button class="btn pri" data-act="pubLocked" data-v="${wait}">Publish version ${wait} to staff</button>` : ''}<button class="btn" data-act="lockVer">Lock as version ${nv} for sign-off</button><button class="btn${wait ? '' : ' pri'}" data-act="publish" data-id="${a.id}">Publish the working copy as version ${nv}</button></div>
+  <p class="hint">Locking freezes the working copy for manager sign-off; staff don't see it until it is published. Publishing shows a version to staff, who are asked to read and sign it. The working copy stays editable and becomes the next version.${a.status === 'Draft' ? ' Status changes to Active when published.' : ''}</p>
+  ${pubs.length ? `<h4 style="margin:16px 0 6px">Versions</h4>${pubs.map(verRow).join('')}` : ''}</div>
+  <div class="panel" id="mgr-signoff"><div class="sect"><h3>Manager sign-off${sv ? ` — version ${sv}` : ''}</h3>${ms.length ? '<span class="tag ok">Signed off</span>' : ''}</div>
+  ${!sv ? '<p class="muted" style="margin:0">Lock a version first. A draft is never signed off.</p>'
+    : `${ms.map((x) => `<div class="li"><span class="tag ok">Signed</span><span style="flex:1"><b>${esc(x.full_name)}</b>${x.job_title ? ', ' + esc(x.job_title) : ''}<br><span class="muted">${ft(x.signed_at)} · version ${x.version}</span></span>${msig[x.id] ? `<img class="sig" src="${esc(msig[x.id])}" alt="Signature of ${esc(x.full_name)}">` : ''}</div>`).join('') || '<p class="muted" style="margin:0 0 8px">Not signed off yet. Sign-off is optional before publishing.</p>'}
+    ${canMgrSign() && !mine ? `<div style="margin-top:12px"><p class="stmt">${esc(mgrStatement(sv))}</p><div class="g2"><label>Your name<input id="ms-n" value="${esc(S.me.full_name || '')}"></label><label>Job title<input id="ms-j" value="${esc(S.me.job_title || '')}"></label></div>
+    <label style="margin-top:10px">Signature<canvas class="sigpad" id="sg-pad" aria-label="Signature pad"></canvas></label>
+    <div class="row" style="margin-top:8px"><button class="btn sm" type="button" id="sg-clear">Clear signature</button><button class="btn pri sp" data-act="mgrSign" data-v="${sv}">Sign off version ${sv}</button></div></div>` : canMgrSign() ? '' : '<p class="hint">The site\'s managers or the company administrator sign off.</p>'}`}</div></div>
+  <div class="g2"><div class="panel"><div class="sect"><h3>Staff who have signed version ${cur || '–'}</h3>${PEOPLE_OK() ? `<button class="btn sm" data-act="invite" data-client="${a.client_id}">+ Portal user</button>` : ''}</div>
   ${aud.length ? aud.map((i) => { const p = prof(i.email), ok = p && signedBy.has(p.id); return `<div class="li">${ok ? '<span class="tag ok">Signed</span>' : cur ? '<span class="tag warn">Not yet</span>' : '<span class="tag">—</span>'}<span><b>${esc(i.full_name || i.email)}</b> · ${i.role === 'client_admin' ? 'Manager' : 'Staff'}<br><span class="muted">${esc(i.email)}${p ? '' : ' · hasn\'t signed in yet'}</span></span></div>`; }).join('') : '<p class="muted">No portal users can see this site yet. Add them on the client page.</p>'}
-  <p class="hint">In-person sign-offs appear in the record below.</p></div></div>
+  <p class="hint">In-person sign-offs appear in the record below.</p></div>
   <div class="panel"><div class="sect"><h3>Acknowledgement record</h3><div class="row">${cur ? `<button class="btn sm" data-act="signInPerson" data-id="${a.id}">Record in-person sign-off</button>` : ''}<button class="btn sm" data-act="ackPdf" data-id="${a.id}">Export sign-offs PDF</button></div></div>
-  ${acks.length ? ackTable(acks, S.sigs[a.id] || {}) : '<p class="muted">No sign-offs yet.</p>'}</div>`;
+  ${acks.length ? ackTable(acks, S.sigs[a.id] || {}) : '<p class="muted">No sign-offs yet.</p>'}</div></div>`;
 }
 function ackTable(acks, sigs, showRA) {
   return `<div class="tw"><table class="stack"><thead><tr><th>Signed</th><th>Name</th><th>Job title</th>${showRA ? '<th>Assessment</th><th>Client · site</th>' : ''}<th>Version</th><th>Method</th><th>Signature</th></tr></thead><tbody>${acks.map((k) => { const a = byId('assessments', k.assessment_id); return `<tr><td data-l="Signed">${ft(k.acknowledged_at)}</td><td data-l="Name"><b>${esc(k.full_name)}</b><br><span class="muted">${esc(k.email || '')}</span></td><td data-l="Job title">${esc(k.job_title || '—')}</td>${showRA ? `<td data-l="Assessment"><a href="#/ra/${k.assessment_id}/publish">${esc(a?.title || '')}</a></td><td data-l="Client · site">${esc(cName(a?.client_id))} · ${esc(sName(k.site_id))}</td>` : ''}<td data-l="Version">v${k.version}</td><td data-l="Method">${esc(k.method)}${k.method === 'In person' ? `<br><span class="muted">by ${esc(person(k.user_id))}</span>` : ''}</td><td data-l="Signature">${sigs[k.id] ? `<img class="sig" src="${esc(sigs[k.id])}" alt="Signature of ${esc(k.full_name)}">` : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
@@ -938,7 +973,7 @@ function vTeam() {
   const btns = (email, sup, self) => (SUPER() && !self ? `<div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="superToggle" data-email="${esc(email)}" data-v="${sup ? '' : '1'}">${sup ? 'Make administrator' : 'Make superadmin'}</button><button class="btn sm ghost" data-act="pwReset" data-email="${esc(email)}">Reset password</button><button class="btn sm ghost" data-act="adminRemove" data-email="${esc(email)}">Remove</button></div>` : '');
   return `<div class="page"><div class="sect"><div><h2>Safetybiz administrators</h2><p class="hint">Administrators work across every client: onboarding, risk assessments, registers, publishing and sign-off records. <b>Superadmins</b> can also add and remove administrators, delete clients and edit the topic library.</p></div>${SUPER() ? '<button class="btn pri" data-act="adminInvite">+ Add administrator</button>' : ''}</div>
   <div class="tw"><table class="stack"><thead><tr><th>Name</th><th>Email</th><th>Access</th><th>Status</th><th></th></tr></thead><tbody>${admins.map((p) => `<tr><td data-l="Name"><b>${esc(p.full_name || '—')}</b>${p.id === S.me.id ? ' <span class="muted">(you)</span>' : ''}</td><td data-l="Email">${esc(p.email)}</td><td data-l="Access">${access(p.is_super)}</td><td data-l="Status"><span class="tag ok">Active</span></td><td>${btns(p.email, p.is_super, p.id === S.me.id)}</td></tr>`).join('')}
-  ${pending.map((i) => `<tr><td data-l="Name">${esc(i.full_name || '—')}</td><td data-l="Email">${esc(i.email)}</td><td data-l="Access">${access(i.is_super)}</td><td data-l="Status"><span class="tag">Invited</span></td><td>${btns(i.email, i.is_super, false)}</td></tr>`).join('')}</tbody></table></div>
+  ${pending.map((i) => `<tr><td data-l="Name">${esc(i.full_name || '—')}</td><td data-l="Email">${esc(i.email)}</td><td data-l="Access">${access(i.is_super)}</td><td data-l="Status"><span class="tag">Invited</span></td><td>${SUPER() ? `<button class="btn sm ghost" data-act="reinvite" data-id="${i.id}">Send invitation</button>` : ''}${btns(i.email, i.is_super, false)}</td></tr>`).join('')}</tbody></table></div>
   <p class="hint">${SUPER() ? 'New administrators sign in at ' + esc(location.origin + location.pathname) + ' with their email. People from a client company should be added on that client\'s page as a <b>Company administrator</b> instead, so they only see their own company.' : 'Only a superadmin can add or remove administrators.'}</p></div>`;
 }
 
@@ -998,7 +1033,7 @@ async function syncGo(m, btn) {
       if (pub && c.published_version > 0) { const { data, error } = await sb.rpc('publish_assessment', { aid: c.id, note: 'Updated from the brand master' }); if (!error) { c.published_version = data; published++; } }
     } catch (e) { failed++; }
   }
-  if (published) D.published_assessments = await fetchAll('published_assessments', 'id,assessment_id,client_id,site_id,version,note,published_at,published_by').then((r) => (S.asCo ? r.filter((x) => x.client_id === S.asCo) : r));
+  if (published) D.published_assessments = await fetchAll('published_assessments', PUB_COLS).then((r) => (S.asCo ? r.filter((x) => x.client_id === S.asCo) : r));
   closeModal(); toast(failed ? `${done} updated, ${failed} failed` : `${done} cop${done === 1 ? 'y' : 'ies'} updated${published ? `, ${published} published` : ''}`, !!failed); window.__render();
 }
 
@@ -1139,14 +1174,7 @@ export async function adminClick(e, b) {
     case 'ctlAddAll': { const h = byId('assessment_hazards', d.h); if (h) suggestedFor(a, h).forEach((r, i) => addCtlFromReg(a, r, i, h.id).catch(() => {})); return window.__render(); }
     case 'ctlNew': return ctlNewModal(a, d.h);
     case 'hzPpl': { const h = byId('assessment_hazards', d.h), set = new Set(h.people_affected || []); set.has(d.v) ? set.delete(d.v) : set.add(d.v); upd('assessment_hazards', h.id, { people_affected: [...set] }).catch(() => {}); return window.__render(); }
-    case 'approve': {
-      const by = $('#ap-by').value.trim(), at = $('#ap-at').value;
-      if (by.length < 2) return toast('Enter the approver\'s name', true);
-      if (window.__pad.isEmpty()) return toast('Please sign in the box', true);
-      await upd('assessments', a.id, { approved_by: by, approved_at: at ? new Date(at).toISOString() : nowIso(), approval_signature: window.__pad.toDataURL(), ...(a.status === 'Draft' ? { status: 'Active' } : {}) }).catch(() => {});
-      toast('Assessment approved'); return window.__render();
-    }
-    case 'unapprove': if (await confirmBox('Remove the approval? The assessment will show as Incomplete until it is approved again.', 'Remove approval')) { await upd('assessments', a.id, { approved_by: null, approved_at: null, approval_signature: null }).catch(() => {}); window.__render(); } return;
+    case 'unapprove': if (!CO() && await confirmBox('Remove the earlier approval? Sign-off now happens on a locked version.', 'Remove approval')) { await upd('assessments', a.id, { approved_by: null, approved_at: null, approval_signature: null }).catch(() => {}); window.__render(); } return;
     case 'ctlNewSave': return ctlNewSave(a, d.h);
     case 'delCtl': if (await confirmBox('Remove this control from the assessment?', 'Remove')) { await del('assessment_controls', d.id).catch(() => {}); window.__render(); } return;
     case 'ctlAct': { const c = byId('assessment_controls', d.id), r = scoreOf(a, 'res') || scoreOf(a, 'init'); await ins('actions', { assessment_id: a.id, assessment_control_id: c.id, assessment_hazard_id: c.assessment_hazard_id || null, source: 'control', title: c.title || 'Put control in place', due_date: addDays(today(), r >= 10 ? 7 : 30), priority: r >= 20 ? 'Urgent' : r >= 10 ? 'High' : 'Medium', status: 'Open' }).catch(() => {}); toast('Action created'); return window.__render(); }
@@ -1172,12 +1200,41 @@ export async function adminClick(e, b) {
     case 'publish': {
       const note = $('#pub-note').value.trim();
       if (!raHz(a.id).length || !scoreOf(a, 'res')) { if (!(await confirmBox('This assessment has no hazards or no rating with controls yet. Publish anyway?', 'Publish'))) return; }
+      if (!(await confirmBox(`Publish the working copy as version ${nextVer(a)}? Staff at the site will see it and be asked to sign.`, 'Publish'))) return;
       if (a.status === 'Draft') await upd('assessments', a.id, { status: 'Active' });
       const { data, error } = await sb.rpc('publish_assessment', { aid: a.id, note: note || null });
       if (error) return toast(niceError(error), true);
-      a.published_version = data;
-      D.published_assessments = rows('published_assessments').concat(await fetchAll('published_assessments', 'id,assessment_id,client_id,site_id,version,note,published_at,published_by', (q) => q.eq('assessment_id', a.id).eq('version', data)));
-      delete S.logs[a.id]; toast(`Version ${data} published to the client portal`); return window.__render();
+      a.published_version = data; a.locked_version = data; await refreshPubs(a.id);
+      delete S.logs[a.id]; toast(`Version ${data} published to staff`); return window.__render();
+    }
+    case 'lockVer': {
+      const note = $('#pub-note').value.trim();
+      if (!raHz(a.id).length || !scoreOf(a, 'res')) { if (!(await confirmBox('This assessment has no hazards or no rating with controls yet. Lock it anyway?', 'Lock'))) return; }
+      const { data, error } = await sb.rpc('lock_assessment', { aid: a.id, note: note || null });
+      if (error) return toast(niceError(error), true);
+      a.locked_version = data; await refreshPubs(a.id);
+      delete S.logs[a.id]; toast(`Version ${data} locked for sign-off. Staff don't see it until it is published.`); return window.__render();
+    }
+    case 'pubLocked': {
+      const v = +d.v, note = $('#pub-note').value.trim(), n = raSigns(a.id, v).length;
+      if (!(await confirmBox(`Publish version ${v} to staff, exactly as it was locked?${n ? '' : ' It has no manager sign-off yet (optional).'} Staff at the site will be asked to read and sign it.`, 'Publish'))) return;
+      if (a.status === 'Draft') await upd('assessments', a.id, { status: 'Active' });
+      const { data, error } = await sb.rpc('publish_assessment', { aid: a.id, note: note || null, ver: v });
+      if (error) return toast(niceError(error), true);
+      a.published_version = data; await refreshPubs(a.id);
+      delete S.logs[a.id]; toast(`Version ${data} published to staff`); return window.__render();
+    }
+    case 'mgrSign': {
+      const v = +d.v, n = $('#ms-n').value.trim();
+      if (n.length < 2) return toast('Enter your name', true);
+      if (!window.__pad || window.__pad.isEmpty()) return toast('Please sign in the box', true);
+      const row = { assessment_id: a.id, version: v, full_name: n, job_title: $('#ms-j').value.trim() || null, signature: window.__pad.toDataURL(), statement: mgrStatement(v) };
+      b.disabled = true;
+      const { data, error } = await sb.from('manager_signoffs').insert(row).select(MS_COLS).single();
+      b.disabled = false;
+      if (error) return toast(niceError(error), true);
+      rows('manager_signoffs').push(data); S.msigs[a.id] = { ...(S.msigs[a.id] || {}), [data.id]: row.signature };
+      delete S.logs[a.id]; toast(`Version ${v} signed off`); return window.__render();
     }
     case 'signInPerson': {
       openModal(`<h3>Record an in-person sign-off</h3><p class="muted">Hand your device to the person. They read version ${a.published_version} and sign below.</p>${signFormHTML({ version: a.published_version, method: 'In person' })}<div class="ft"><button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="signInPersonSave">Save sign-off</button></div>`);
@@ -1199,7 +1256,7 @@ export async function adminClick(e, b) {
       if (inv) await upd('portal_invites', inv.id, { is_super: !!d.v }).catch(() => {}); else { const p = rows('profiles').find((x) => x.email === d.email); if (p) await upd('profiles', p.id, { is_super: !!d.v }).catch(() => {}); }
       await refreshProfiles(); toast(d.v ? 'Now a superadmin' : 'Now an administrator'); return window.__render(); }
     case 'adminInvite': openModal(`<h3>Add Safetybiz administrator</h3><div class="g2"><label>Full name<input id="ad-n"></label><label>Email<input id="ad-e" type="email"></label><label class="chk full"><input type="checkbox" id="ad-s"> Superadmin — can also add and remove administrators, delete clients and edit the topic library</label></div><p class="hint">Administrators see every client. For someone from a client company, add them on that client's page as a Company administrator instead.</p><div class="ft"><button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="adminInviteSave">Add administrator</button></div>`); return;
-    case 'adminInviteSave': { const email = $('#ad-e').value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(email)) return toast('Enter a valid email', true); const n = $('#ad-n').value.trim(); const sup = $('#ad-s').checked; closeModal(); await ins('portal_invites', { email, role: 'admin', client_id: null, full_name: n || null, is_super: sup }).catch(() => {}); await refreshProfiles(); return window.__render(); }
+    case 'adminInviteSave': { const email = $('#ad-e').value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(email)) return toast('Enter a valid email', true); const n = $('#ad-n').value.trim(); const sup = $('#ad-s').checked; closeModal(); const row = { email, role: 'admin', client_id: null, full_name: n || null, is_super: sup }; try { await ins('portal_invites', row); } catch (er) { return; } await refreshProfiles(); window.__render(); await sendInvite(row.id); return; }
     case 'adminRemove': if (await confirmBox(`Remove administrator access for ${d.email}?`, 'Remove access')) { const inv = rows('portal_invites').find((i) => i.email === d.email); if (inv) await del('portal_invites', inv.id).catch(() => {}); else { const p = rows('profiles').find((x) => x.email === d.email); if (p) await upd('profiles', p.id, { role: 'none' }); } await refreshProfiles(); window.__render(); } return;
   }
 }
@@ -1208,7 +1265,9 @@ async function refreshProfiles() { D.profiles = await fetchAll('profiles'); }
 async function exportRA(a) {
   const { data: sg } = await sb.from('acknowledgements').select('id,signature').eq('assessment_id', a.id);
   const sigs = Object.fromEntries((sg || []).map((r) => [r.id, r.signature]));
-  assessmentPDF({ ...a, client: cName(a.client_id), site: raWhere(a), siteAddress: byId('sites', a.site_id)?.address, people: a.people_exposed || [], hazards: raHz(a.id).map((h) => ({ ...h, controls: hzCtl(a.id, h.id), actions: raActs(a.id).filter((x) => x.assessment_hazard_id === h.id) })), controls: raCtl(a.id).filter((c) => !c.assessment_hazard_id || !raHz(a.id).some((h) => h.id === c.assessment_hazard_id)),
+  const sv = a.locked_version || 0, ms = sv ? raSigns(a.id, sv) : [];
+  const msg = ms.length ? await sb.from('manager_signoffs').select('id,signature').in('id', ms.map((x) => x.id)).then((r) => Object.fromEntries((r.data || []).map((x) => [x.id, x.signature]))) : {};
+  assessmentPDF({ ...a, signoffVersion: sv, signoffs: ms.map((x) => ({ ...x, signature: msg[x.id] })), client: cName(a.client_id), site: raWhere(a), siteAddress: byId('sites', a.site_id)?.address, people: a.people_exposed || [], hazards: raHz(a.id).map((h) => ({ ...h, controls: hzCtl(a.id, h.id), actions: raActs(a.id).filter((x) => x.assessment_hazard_id === h.id) })), controls: raCtl(a.id).filter((c) => !c.assessment_hazard_id || !raHz(a.id).some((h) => h.id === c.assessment_hazard_id)),
     versionLabel: a.published_version ? `Working copy · last published as version ${a.published_version}` : 'Working copy · not yet published',
     actions: raActs(a.id), audits: rows('audits').filter((u) => u.assessment_id === a.id), acks: raAcks(a.id).map((k) => ({ ...k, signature: sigs[k.id] })) });
 }
