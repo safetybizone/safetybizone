@@ -27,7 +27,8 @@ export async function loadPortal(me) {
 // latest published version of each assessment
 function latest() {
   const m = {};
-  for (const p of rows('published_assessments')) if (!m[p.assessment_id] || m[p.assessment_id].version < p.version) m[p.assessment_id] = p;
+  // Only versions published to staff; a locked version waiting for sign-off is seen in the editor (B2).
+  for (const p of rows('published_assessments')) if (p.released_at && (!m[p.assessment_id] || m[p.assessment_id].version < p.version)) m[p.assessment_id] = p;
   return Object.values(m).map((p) => ({ ...p.snapshot.assessment, id: p.assessment_id, version: p.version, published_at: p.published_at, note: p.note, snap: p.snapshot }))
     .filter((a) => a.status !== 'Archived').sort((a, b) => (a.title || '').localeCompare(b.title || ''));
 }
@@ -65,8 +66,16 @@ function vHistory() {
   const mine = rows('acknowledgements').filter((k) => k.user_id === S.me.id).sort((a, b) => b.acknowledged_at.localeCompare(a.acknowledged_at));
   return `<div class="page"><div class="sect"><h2>${mine.length} sign-off${mine.length === 1 ? '' : 's'}</h2></div><p class="hint" style="margin-top:0">Each entry records the document, its version, and the date and time you confirmed you had read and understood it.</p>${ackRows(mine, {}, true)}</div>`;
 }
+// Managers (B2): their sites' working copies, created and edited in the risk assessment editor.
+const canEdit = () => S.me.role === 'manager';
+function workPanel() {
+  const list = rows('assessments').filter((a) => !a.is_master && a.status !== 'Archived').sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+  return `<div class="panel" style="margin-bottom:16px"><div class="sect" style="margin-bottom:8px"><div><h3>Working copies</h3><p class="hint" style="margin:2px 0 0">Create and edit risk assessments for your sites. Lock a version to sign it off, then publish it to staff.</p></div><button class="btn pri" data-act="newRA">+ Create risk assessment</button></div>
+  ${list.length ? list.map((a) => `<a class="li" href="#/ra/${a.id}/details"><span class="tag${a.status === 'Active' ? ' ok' : ''}">${esc(a.status)}</span><span style="flex:1"><b>${esc(a.title || 'Untitled')}</b><br><span class="muted">${esc(sName(a.site_id))} · ${a.published_version ? 'staff see v' + a.published_version : 'not published'}${(a.locked_version || 0) > (a.published_version || 0) ? ` · v${a.locked_version} locked` : ''} · updated ${fd(a.updated_at)}</span></span><span class="btn sm">Edit</span></a>`).join('') : '<p class="muted" style="margin:0">None yet. Start one from a topic in the library or from scratch.</p>'}</div>`;
+}
 function vHome(L, part) {
   const first = (S.me.full_name || '').split(' ')[0];
+  if (part === 'ras' && canEdit() && !L.length) return `<div class="page">${workPanel()}</div>`;
   if (!L.length) return `<div class="page"><h2 style="margin-bottom:6px">Hello${first ? ', ' + esc(first) : ''}</h2><div class="empty"><h3>No risk assessments yet</h3><p class="muted">When Safetybiz publishes a risk assessment for ${isMgr() ? 'your company' : 'your site'}, it will appear here for you to read and sign.</p></div></div>`;
   const todo = L.filter((a) => !mySigned(a));
   let stats = '';
@@ -88,7 +97,7 @@ function vHome(L, part) {
   if (part === 'sites') return `<div class="page">${siteBlock}</div>`;
   if (part === 'todo') return `<div class="page">${todoBlock}</div>`;
   const cards = `${Object.keys(bySite).map((sid) => `<h3 style="font-size:16px;margin:18px 0 10px">${esc(sName(sid) || 'Site')}</h3><div class="cards">${bySite[sid].map((a) => card(a)).join('')}</div>`).join('') || '<div class="empty"><h3>No risk assessments yet</h3><p class="muted">Published risk assessments for your site appear here.</p></div>'}`;
-  if (part === 'ras') return `<div class="page">${!isMgr() && todo.length ? `<p class="pwbar" style="margin:0 0 14px"><span><b>${todo.length} to read and sign.</b></span><a class="btn sm pri" href="#/todo">Show me</a></p>` : ''}${cards}</div>`;
+  if (part === 'ras') return `<div class="page">${canEdit() ? workPanel() + '<h2 style="font-size:18px;margin:6px 0 0">Published to staff</h2>' : ''}${!isMgr() && todo.length ? `<p class="pwbar" style="margin:0 0 14px"><span><b>${todo.length} to read and sign.</b></span><a class="btn sm pri" href="#/todo">Show me</a></p>` : ''}${cards}</div>`;
   return `<div class="page"><div class="sect"><div><h2>Hello${first ? ', ' + esc(first) : ''}</h2><p class="muted" style="margin:4px 0 0">${isMgr() ? `You look after ${rows('sites').length} site${rows('sites').length === 1 ? '' : 's'}.` : nTodo ? 'Here is what needs doing.' : 'You\'re up to date.'}</p></div></div>${stats}${siteBlock}${todo.length ? todoBlock : ''}</div>`;
 }
 function card(a) {
@@ -108,7 +117,7 @@ function vAssessment(id) {
   const acks = rows('acknowledgements').filter((k) => k.assessment_id === id).sort((x, y) => y.acknowledged_at.localeCompare(x.acknowledged_at));
   const signed = mySigned(a);
   if (isMgr() && !S.sigs[id]) loadSigs(id);
-  return `<div class="page"><div class="row"><a class="btn sm ghost" href="#/">← Back</a><div class="row sp"><button class="btn sm" data-act="pdf" data-id="${id}">Export PDF</button>${isMgr() ? `<button class="btn sm" data-act="ackPdf" data-id="${id}">Sign-offs PDF</button>` : ''}</div></div>
+  return `<div class="page"><div class="row"><a class="btn sm ghost" href="#/">← Back</a><div class="row sp">${canEdit() && byId('assessments', id) ? `<a class="btn sm pri" href="#/ra/${id}/details">Edit</a>` : ''}<button class="btn sm" data-act="pdf" data-id="${id}">Export PDF</button>${isMgr() ? `<button class="btn sm" data-act="ackPdf" data-id="${id}">Sign-offs PDF</button>` : ''}</div></div>
   <div class="panel" style="margin-top:10px"><h2 style="font-size:clamp(22px,3vw,30px)">${esc(a.title || 'Untitled')}</h2>
   <div class="meta" style="margin:6px 0 12px"><span>${esc(sn.client?.name || '')} · ${esc(sn.site?.name || '')}</span><b style="color:var(--ink)">Version ${a.version}</b><span>Published ${fd(a.published_at)}</span><span>Renewal ${fd(a.review_date)}</span><span>${esc(a.ref)}</span></div>
   ${a.description ? `<p style="max-width:72ch;margin:0 0 16px">${esc(a.description)}</p>` : ''}${ratingCard(a)}</div>
@@ -207,8 +216,9 @@ export async function portalClick(e, b) {
     case 'pdf': {
       const acks = rows('acknowledgements').filter((k) => k.assessment_id === a.id).sort((x, y) => y.acknowledged_at.localeCompare(x.acknowledged_at));
       const { data } = await sb.from('acknowledgements').select('id,signature').eq('assessment_id', a.id); const sg = Object.fromEntries((data || []).map((r) => [r.id, r.signature]));
-      const la = rows('actions').filter((x) => x.assessment_id === a.id);
-      return assessmentPDF({ ...a, client: a.snap.client?.name || '', site: a.snap.site?.name || '', siteAddress: a.snap.site?.address || '', people: a.people_exposed || [], hazards: (a.snap.hazards || []).map((h) => ({ ...h, actions: la.filter((x) => x.assessment_hazard_id === h.id) })), controls: a.snap.controls || [],
+      const la = rows('actions').filter((x) => x.assessment_id === a.id), ms = rows('manager_signoffs').filter((x) => x.assessment_id === a.id && x.version === a.version);
+      const msg = ms.length ? await sb.from('manager_signoffs').select('id,signature').in('id', ms.map((x) => x.id)).then((r) => Object.fromEntries((r.data || []).map((x) => [x.id, x.signature]))) : {};
+      return assessmentPDF({ ...a, signoffVersion: a.version, signoffs: ms.map((x) => ({ ...x, signature: msg[x.id] })), client: a.snap.client?.name || '', site: a.snap.site?.name || '', siteAddress: a.snap.site?.address || '', people: a.people_exposed || [], hazards: (a.snap.hazards || []).map((h) => ({ ...h, actions: la.filter((x) => x.assessment_hazard_id === h.id) })), controls: a.snap.controls || [],
         versionLabel: `Version ${a.version} · published ${fd(a.published_at)}`, actions: rows('actions').filter((x) => x.assessment_id === a.id), audits: [], acks: acks.map((k) => ({ ...k, signature: sg[k.id] })) });
     }
     case 'ackPdf': case 'recPdf': {
