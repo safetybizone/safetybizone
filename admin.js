@@ -9,6 +9,7 @@ import { photoStrip } from './photos.js';
 import { ccView, ccClick, ccTotals, ccAttention, fhrsChip, fhrsLow, fhrsRefreshStale, isSuper } from './compliance.js';
 import { svList, svView, svField, svClick, setSvQuery, FORMS } from './services.js';
 import { blView, blInvoiceView, blClick, canBill, billingCounts, loadBilling } from './billing.js';
+import { fdView, fdClick, foodCounts, loadFood } from './food.js';
 
 const S = { me: null, asCo: null, sel: new Set(), ccClient: '', q: '', fClient: '', fStatus: '', af: 'open', draft: null, logs: {}, sigs: {}, hq: '', hcat: '', cq: '', so: {}, tq: '', tsec: '', hzOpen: {}, hzProb: false, msigs: {}, sf: null, showStruct: {}, showArch: {}, chPick: null, lePick: null };
 let route = [];
@@ -285,6 +286,7 @@ export function adminView(r) {
     { k: 'ras', href: 'ras', icon: 'ra', label: 'Risk assessments', c: live().length },
     { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre', c: (() => { const t = ccTotals(rows('sites').filter(isOpen).map((x) => x.id)); return t.Expired + t['Due soon'] || ''; })() },
     { k: 'services', href: 'services', icon: 'svc', label: 'Service jobs', c: rows('service_jobs').filter((j) => j.status === 'Draft').length || '' },
+    { k: 'food', href: 'food', icon: 'food', label: 'Food safety plans', c: foodCounts().awaiting || '' },
     { k: 'topics', href: 'topics', icon: 'lib', label: 'Topic library', c: rows('topic_library').filter((t) => t.active).length },
     { k: 'hazards', href: 'hazards', icon: 'hz', label: 'Hazard register' },
     { k: 'controls', href: 'controls', icon: 'ctl', label: 'Control register' },
@@ -293,6 +295,7 @@ export function adminView(r) {
     { k: 'team', href: 'team', icon: 'team', label: 'Team and administrators' },
   ];
   if (BILL()) { const bc = billingCounts(); nav.splice(nav.length - 1, 0, { k: 'billing', href: 'billing', icon: 'bill', label: 'Billing', c: (bc.review || 0) + (bc.overdue || 0) || '' }); if (!p0 || p0 === 'billing') loadBilling().then(() => (!S.billNav && (S.billNav = 1) && window.__render())); }
+  if (!MGR() && !S.foodNav) { S.foodNav = 1; loadFood().then(() => window.__render()); }
   if (MGR()) {
     // Managers keep their own menu (portal.js); only the risk assessment screens come from here.
     nav.splice(0, nav.length, { k: 'home', href: '', icon: 'dash', label: 'Dashboard' }, { k: 'sites', href: 'sites', icon: 'site', label: 'Assigned sites' }, { k: 'ras', href: 'ras', icon: 'ra', label: 'Risk assessments' },
@@ -300,7 +303,7 @@ export function adminView(r) {
   } else if (CO()) {
     // Company administrators: Dashboard, Sites, Risk assessments, Compliance centre, Actions, People, Sign-offs, Settings.
     const by = Object.fromEntries(nav.map((n) => [n.k, n])), pend = pendingSites(myCo()).length;
-    nav.splice(0, nav.length, by.dash, { k: 'sites', href: 'sites', icon: 'site', label: 'Sites', c: pend ? pend + ' pending' : '' }, by.ras, by.compliance, by.actions,
+    nav.splice(0, nav.length, by.dash, { k: 'sites', href: 'sites', icon: 'site', label: 'Sites', c: pend ? pend + ' pending' : '' }, by.ras, by.compliance, { ...by.food, label: 'Food safety' }, by.actions,
       { k: 'people', href: 'people', icon: 'team', label: 'People' }, by.signoffs, { k: 'settings', href: 'settings', icon: 'gear', label: 'Settings' });
   }
   let active = 'dash', title = 'Dashboard', body;
@@ -317,6 +320,7 @@ export function adminView(r) {
   else if (p0 === 'service') { active = CO() ? 'compliance' : 'services'; title = 'Service job'; body = svView(p1);
     // Superadmin only: delete an issued certificate (with a reason; see compliance.js). The button sits beside "Certificate PDF".
     if (isSuper() && byId('service_jobs', p1)?.status === 'Issued') body = body.replace('>Certificate PDF</button>', `>Certificate PDF</button><button class="btn sm dng" data-act="ccDel" data-kind="job" data-id="${p1}">Delete certificate</button>`); }
+  else if (p0 === 'food' && !MGR()) { active = 'food'; title = CO() ? 'Food safety' : 'Food safety plans'; body = fdView(r, { admin: !CO(), co: CO() ? myCo() : null }); }
   else if (p0 === 'billing' && BILL()) { active = 'billing'; title = 'Billing'; body = blView(p1); }
   else if (p0 === 'invoice' && BILL()) { active = 'billing'; title = 'Billing'; body = blInvoiceView(p1); }
   else if (p0 === 'topics') { active = 'topics'; title = 'Topic library'; body = vTopics(); }
@@ -1090,6 +1094,7 @@ export async function adminClick(e, b) {
   if (d.act && d.act.startsWith('cc') && (await ccClick(d, b))) return;
   if (d.act && d.act.startsWith('sv') && (await svClick(d, b))) return;
   if (d.act && d.act.startsWith('bl') && BILL() && (await blClick(d, b))) return;
+  if (d.act && d.act.startsWith('fd') && !MGR() && (await fdClick(d, b))) return;
   switch (d.act) {
     case 'close': return closeModal();
     case 'copy': try { await navigator.clipboard.writeText(d.v); toast('Copied'); } catch { toast('Copy failed', true); } return;
