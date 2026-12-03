@@ -552,6 +552,8 @@ async function setMgrSites(iid, want) {
   for (const sid of have.filter((x) => !want.includes(x))) { await queue(() => sb.from('site_managers').delete().eq('site_id', sid).eq('invite_id', iid)); D.site_managers = rows('site_managers').filter((m) => !(m.site_id === sid && m.invite_id === iid)); }
   for (const sid of want.filter((x) => !have.includes(x))) { const r = { site_id: sid, invite_id: iid }; await queue(() => sb.from('site_managers').insert(r)); rows('site_managers').push(r); }
   if (touched.length) await refreshSites(touched);
+  // Assigning or removing a manager can change the site's status: keep an open site form in step so Save doesn't undo it.
+  if (S.sf && touched.includes(S.sf._id)) S.sf.status = byId('sites', S.sf._id)?.status || S.sf.status;
 }
 
 // ---------- assessments ----------
