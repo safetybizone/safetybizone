@@ -2,6 +2,7 @@
 import { sb, $, esc, toast, isText, COMPANY, PORTAL, setSaveEl, mountPad, closeModal, openModal } from './core.js';
 import { loadAdmin, loadMgrEditor, adminView, adminClick, adminField } from './admin.js';
 import { loadPortal, portalView, portalClick, portalField } from './portal.js';
+import { fdMount } from './food.js';
 
 let me = null, ready = false;
 const builder = () => me.role === 'admin' || me.role === 'client_admin'; // Safetybiz admins and company administrators use the builder
@@ -26,6 +27,7 @@ function render() {
   if (needsPassword()) root.querySelector('.topbar')?.insertAdjacentHTML('afterend', '<div class="pwbar"><span>Set a password so you can also sign in with your email and password.</span><button class="btn sm pri" data-act="account">Set password</button><button class="btn sm ghost" data-act="pwLater">Not now</button></div>');
   setSaveEl($('#sv'));
   if (root.querySelector('#sg-pad')) mountPad();
+  if (root.querySelector('#fd-sg-pad')) fdMount();
   if (fid) { const e = document.getElementById(fid); if (e && !$('#modal').contains(e)) { e.focus({ preventScroll: true }); try { if (ss != null && isText(e)) e.setSelectionRange(ss, ss); } catch { /* not text */ } } }
   window.scrollTo(0, y);
 }
