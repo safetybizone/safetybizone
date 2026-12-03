@@ -122,9 +122,12 @@ window.__fdClient = (v) => { S.client = v; window.__render(); };
 function newModal() {
   const ss = rows('sites').filter((s) => s.status !== 'Archived' && !s.archived_at).sort((a, b) => cName(a.client_id).localeCompare(cName(b.client_id)) || a.name.localeCompare(b.name));
   const ts = rows('food_templates').filter((t) => t.active);
+  const withSite = new Set(ss.map((s) => s.client_id));
+  const noSite = rows('clients').filter((c) => !withSite.has(c.id) && !c.archived_at).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   if (!ts.length) return toast('No food safety templates are loaded yet (run data-022-food-templates.sql)', true);
   openModal(`<h3>New food safety plan</h3><p class="hint">The plan starts from a template. Everything in it can be changed.</p>
-  <label>Site<select id="fd-site"><option value="">Choose a site…</option>${ss.map((s) => `<option value="${s.id}">${esc(cName(s.client_id))} — ${esc(s.name)}</option>`).join('')}</select></label>
+  <label>Site<select id="fd-site"><option value="">Choose a site…</option>${ss.map((s) => `<option value="${s.id}">${esc(cName(s.client_id))} — ${esc(s.name)}</option>`).join('')}${noSite.map((c) => `<option disabled>${esc(c.name)} — add a site first</option>`).join('')}</select></label>
+  ${noSite.length ? `<p class="hint">A plan belongs to a site. Organisations with no site yet are greyed out: open the organisation and add its site first.</p>` : ''}
   <label style="margin-top:10px">Template<select id="fd-tpl">${ts.map((t) => `<option value="${t.key}">${esc(t.name)}</option>`).join('')}</select></label>
   <label style="margin-top:10px">Plan title<input id="fd-title" value="Food safety management system and HACCP plan"></label>
   <div class="ft"><button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="fdCreate">Create plan</button></div>`);
