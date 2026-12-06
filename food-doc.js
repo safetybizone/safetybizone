@@ -78,7 +78,7 @@ ol.ca { margin: 0; padding-left: 4mm; } ol.ca li { margin: 0 0 1mm; }
 .foot { position: fixed; bottom: -11mm; left: 0; right: 0; font-size: 7.5pt; color: ${MUTE}; }
 @media screen { body { max-width: 210mm; margin: 0 auto; padding: 10mm; background: #fff; } .sec { border-top: 1px dashed #ccc; margin-top: 10mm; padding-top: 6mm; } .cover { height: auto; gap: 18mm; } }
 `;
-const page = (title, body, foot) => `<!DOCTYPE html><html lang="en-GB"><head><meta charset="utf-8"><title>${e(title)}</title><style>${CSS}</style></head><body><div class="foot">${e(foot)}</div>${body}</body></html>`;
+export const page = (title, body, foot) => `<!DOCTYPE html><html lang="en-GB"><head><meta charset="utf-8"><title>${e(title)}</title><style>${CSS}</style></head><body><div class="foot">${e(foot)}</div>${body}</body></html>`;
 
 // meta: { org, site, address, version (number or 'Draft'), issued, versions: [{version, locked_at, reason, locked_by_name}], signoffs: [{version, full_name, job_title, signature, signed_at}] }
 export function planHTML(c, meta = {}) {
@@ -168,21 +168,25 @@ ${vers.map((v) => { const s = (meta.signoffs || []).find((x) => x.version === v.
 }
 
 export function checklistsHTML(c, meta = {}) {
-  const b = c.business || {}, B = e(b.name || meta.org || ''), S = e(b.site || meta.site || ''), days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const b = c.business || {}, B = e(b.name || meta.org || ''), S = e(b.site || meta.site || '');
   const ver = meta.version === 'Draft' ? 'Working draft' : 'Plan version ' + meta.version;
   const lim = limitsFor(c);
   const o = (c.checklists || []).filter((k) => k.on !== false).map((k, i) => {
     const cls = (i ? 'sec ' : '') + 'ck' + (k.orientation === 'landscape' ? ' land' : '');
     const hdr = `<div class="hdr"><div>Business: <span>${B || '&nbsp;'}</span></div><div>Site: <span>${S || '&nbsp;'}</span></div><div>Week commencing / date: <span>&nbsp;</span></div></div>`;
-    let body = '';
-    if (k.kind === 'tick') body = `<table class="tick"><tr><th>Check</th>${days.map((d) => `<th style="width:8%">${d}</th>`).join('')}</tr>${(k.items || []).map((x) => `<tr><td>${e(x)}</td>${'<td></td>'.repeat(7)}</tr>`).join('')}<tr><td><b>Initials</b></td>${'<td></td>'.repeat(7)}</tr></table><p class="muted">Tick each check. If anything is wrong, put a cross and write what you did in the corrective action log.</p>`;
-    else if (k.kind === 'units') body = `<table><tr><th style="width:16%">Fridge / freezer</th>${days.map((d) => `<th colspan="2" style="text-align:center">${d}</th>`).join('')}</tr><tr><th></th>${'<th>AM</th><th>PM</th>'.repeat(7)}</tr>${(`<tr><td></td>${'<td></td>'.repeat(14)}</tr>`).repeat(k.units || 6)}<tr><td><b>Initials</b></td>${'<td></td>'.repeat(14)}</tr></table>
-<p class="muted">${e(lim.fridge ? `Fridges: critical limit ${lim.fridge}. Freezers: critical limit ${lim.freezer || '-15 °C or below'}.` : k.note || '')} Record AM and PM. If out of range, follow the corrective actions in the plan and write them below.</p><table><tr><th>Date and time</th><th>Unit</th><th>Reading</th><th>Action taken</th><th>Initials</th></tr>${'<tr><td></td><td></td><td></td><td></td><td></td></tr>'.repeat(4)}</table>`;
-    else if (k.kind === 'questions') body = `<table><tr><th style="width:45%">Question</th><th>Answer and action</th></tr>${(k.items || []).map((x) => `<tr><td style="height:15mm">${e(x)}</td><td></td></tr>`).join('')}</table>`;
-    else body = `<table><tr>${(k.columns || []).map((h) => `<th>${e(h)}</th>`).join('')}</tr>${(`<tr>${'<td></td>'.repeat((k.columns || []).length)}</tr>`).repeat(k.rows || 14)}</table>`;
+    const body = ckBody(k, lim);
     return `<div class="${cls}"><h1>${e(k.code)} ${e(k.name)}</h1><div class="muted" style="margin-bottom:2mm">${e(k.period)} · ${ver}</div>${hdr}${body}</div>`;
   });
   return page('Food safety checklists', o.join(''), `${b.name || meta.org || ''} · Food safety checklists · ${ver} · Prepared by Safetybiz`);
+}
+// The table part of one printed checklist (also used by the Template library).
+export function ckBody(k, lim = {}) {
+  const days = k.days || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  if (k.kind === 'tick') return `<table class="tick"><tr><th>Check</th>${days.map((d) => `<th style="width:8%">${d}</th>`).join('')}</tr>${(k.items || []).map((x) => `<tr><td>${e(x)}</td>${'<td></td>'.repeat(days.length)}</tr>`).join('')}<tr><td><b>Initials</b></td>${'<td></td>'.repeat(days.length)}</tr></table><p class="muted">${e(k.tick_note || 'Tick each check. If anything is wrong, put a cross and write what you did in the corrective action log.')}</p>`;
+  else if (k.kind === 'units') return `<table><tr><th style="width:16%">Fridge / freezer</th>${days.map((d) => `<th colspan="2" style="text-align:center">${d}</th>`).join('')}</tr><tr><th></th>${'<th>AM</th><th>PM</th>'.repeat(7)}</tr>${(`<tr><td></td>${'<td></td>'.repeat(14)}</tr>`).repeat(k.units || 6)}<tr><td><b>Initials</b></td>${'<td></td>'.repeat(14)}</tr></table>
+<p class="muted">${e(lim.fridge ? `Fridges: critical limit ${lim.fridge}. Freezers: critical limit ${lim.freezer || '-15 °C or below'}.` : k.note || '')} Record AM and PM. If out of range, follow the corrective actions in the plan and write them below.</p><table><tr><th>Date and time</th><th>Unit</th><th>Reading</th><th>Action taken</th><th>Initials</th></tr>${'<tr><td></td><td></td><td></td><td></td><td></td></tr>'.repeat(4)}</table>`;
+  else if (k.kind === 'questions') return `<table><tr><th style="width:45%">Question</th><th>Answer and action</th></tr>${(k.items || []).map((x) => `<tr><td style="height:15mm">${e(x)}</td><td></td></tr>`).join('')}</table>`;
+  return `<table><tr>${(k.columns || []).map((h) => `<th>${e(h)}</th>`).join('')}</tr>${(`<tr>${'<td></td>'.repeat((k.columns || []).length)}</tr>`).repeat(k.rows || 14)}</table>`;
 }
 // critical limits from the plan for the temperature sheets
 function limitsFor(c) {

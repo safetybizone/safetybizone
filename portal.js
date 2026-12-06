@@ -5,6 +5,7 @@ import {
 } from './core.js';
 import { assessmentPDF, signOffsPDF, ctlScore, ctlLabel } from './pdf.js';
 import { ccView, ccClick, fhrsChip, siteCounts } from './compliance.js';
+import { libView } from './library.js';
 import { FORMS } from './services.js';
 import { photoStrip, photoList } from './photos.js';
 
@@ -47,7 +48,7 @@ export function portalView(r) {
   // Staff: My risk assessments, Awaiting my acknowledgement, My sign-off history. (No certificates, service jobs, reports or settings.)
   const nav = isMgr()
     ? [{ k: 'home', href: '', icon: 'dash', label: 'Dashboard' }, { k: 'sites', href: 'sites', icon: 'site', label: 'Assigned sites' }, { k: 'ras', href: 'ras', icon: 'ra', label: 'Risk assessments', c: todo || '' },
-      { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre' }, { k: 'actions', href: 'actions', icon: 'acts', label: 'Actions', c: openActs || '' }, { k: 'staff', href: 'staff', icon: 'team', label: 'People' }, { k: 'records', href: 'records', icon: 'sign', label: 'Sign-offs' }]
+      { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre' }, { k: 'templates', href: 'templates', icon: 'tpl', label: 'Template library' }, { k: 'actions', href: 'actions', icon: 'acts', label: 'Actions', c: openActs || '' }, { k: 'staff', href: 'staff', icon: 'team', label: 'People' }, { k: 'records', href: 'records', icon: 'sign', label: 'Sign-offs' }]
     : [{ k: 'home', href: '', icon: 'ra', label: 'My risk assessments' }, { k: 'todo', href: 'todo', icon: 'acts', label: 'Awaiting my acknowledgement', c: todo || '' }, { k: 'history', href: 'history', icon: 'sign', label: 'My sign-off history' }];
   let active = 'home', title = isMgr() ? 'Dashboard' : 'My risk assessments', body;
   if (r[0] === 'a') { active = isMgr() ? 'ras' : 'home'; title = 'Risk assessment'; body = vAssessment(r[1]); }
@@ -56,6 +57,7 @@ export function portalView(r) {
   else if (r[0] === 'staff' && isMgr()) { active = 'staff'; title = 'People'; body = vStaff(); }
   else if (r[0] === 'sites' && isMgr()) { active = 'sites'; title = 'Assigned sites'; body = vHome(L, 'sites'); }
   else if (r[0] === 'ras' && isMgr()) { active = 'ras'; title = 'Risk assessments'; body = vHome(L, 'ras'); }
+  else if (r[0] === 'templates' && isMgr()) { active = 'templates'; title = 'Template library'; const ss = rows('sites').filter((x) => (x.status || 'Open') !== 'Archived'); body = libView(r, { super: false, admin: false, org: company(), site: ss.length === 1 ? ss[0].name : '', sectors: [] }); }
   else if (r[0] === 'compliance' && isMgr()) { active = 'compliance'; title = 'Compliance centre'; body = ccView(r, { admin: false, base: 'compliance' }); }
   else if (r[0] === 'todo' && !isMgr()) { active = 'todo'; title = 'Awaiting my acknowledgement'; body = vHome(L, 'todo'); }
   else if (r[0] === 'history' && !isMgr()) { active = 'history'; title = 'My sign-off history'; body = vHistory(); }

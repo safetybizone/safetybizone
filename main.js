@@ -3,6 +3,7 @@ import { sb, $, esc, toast, isText, COMPANY, PORTAL, setSaveEl, mountPad, closeM
 import { loadAdmin, loadMgrEditor, adminView, adminClick, adminField } from './admin.js';
 import { loadPortal, portalView, portalClick, portalField } from './portal.js';
 import { fdMount } from './food.js';
+import { libClick, libField } from './library.js';
 
 let me = null, ready = false;
 const builder = () => me.role === 'admin' || me.role === 'client_admin'; // Safetybiz admins and company administrators use the builder
@@ -151,10 +152,12 @@ document.addEventListener('click', async (e) => {
   if (b.dataset.act === 'pwLater') { e.preventDefault(); pwLater = true; sessionStorage.setItem('pw-later', '1'); return render(); }
   if (b.tagName !== 'INPUT') e.preventDefault();
   if (!me) return;
+  if (b.dataset.act.startsWith('lb')) return libClick(e, b); // Template library (library.js)
   if (useBuilder(b.dataset.act)) await adminClick(e, b); else await portalClick(e, b);
 });
 const onField = (e, isChange) => {
   const el = e.target; if (!me || !el.dataset) return;
+  if (el.dataset.lb) { if (!isChange && libField(el)) render(); return; }
   if (!(el.dataset.b || el.dataset.ui || el.dataset.so || el.dataset.au != null || el.dataset.f || el.dataset.st || el.dataset.ax || el.dataset.sj || el.dataset.sf)) return;
   if (isChange === isText(el)) return; // text boxes save on input, others on change
   const re = useBuilder() ? adminField(el, isChange) : portalField(el, isChange);

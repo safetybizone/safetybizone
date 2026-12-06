@@ -202,6 +202,7 @@ export const ICON = {
   clients: '<path d="M4 21V7l8-4 8 4v14M9 21v-5h6v5M8 10h2M14 10h2M8 13h2M14 13h2"/>',
   ra: '<path d="M9 4h10v16H5V8zM9 4v4H5M9 12h6M9 16h6"/>',
   hz: '<path d="M12 3 2 20h20zM12 10v4M12 17v.5"/>',
+  tpl: '<path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7M9 8h3"/>',
   lib: '<path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z"/>',
   ctl: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zM9 12l2 2 4-4"/>',
   acts: '<path d="m4 12 4 4L20 6"/>',
