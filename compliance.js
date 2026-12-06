@@ -1,5 +1,5 @@
 // Compliance centre: certificates and service records per site. Shared by admins and client managers.
-import { sb, D, $, esc, uid, today, addDays, fd, ft, toast, openModal, closeModal, confirmBox, rows, byId, ins, upd, fetchAll, ICON } from './core.js';
+import { sb, D, $, esc, uid, today, addDays, fd, ft, toast, openModal, closeModal, confirmBox, rows, byId, ins, upd, fetchAll, isOd, ICON } from './core.js';
 
 ICON.cert = '<path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13l2 2 4-4"/>';
 const SOON = 30;
@@ -143,6 +143,61 @@ export function ccAttention(siteIds, limit = 8) {
   return out.sort((a, b) => (a.d.expiry_date || '').localeCompare(b.d.expiry_date || '')).slice(0, limit);
 }
 
+// ---------- risk assessments (shown beside certificates, so one page covers everything a site must keep in date) ----------
+// Every site risk assessment that is not archived (brand and organisation masters are copied to sites, so they are left out).
+export const siteRAs = (sid) => rows('assessments').filter((a) => a.site_id === sid && !a.is_master && a.status !== 'Archived')
+  .sort((a, b) => String(a.review_date || '0').localeCompare(String(b.review_date || '0')) || (a.title || '').localeCompare(b.title || ''));
+export const raOpenActs = (aid) => rows('actions').filter((x) => x.assessment_id === aid && x.status !== 'Done');
+export function raStatus(a) {
+  if (!a.published_version) return 'Not published';
+  if (!a.review_date) return 'No review date';
+  if (a.review_date < today()) return 'Review overdue';
+  if (a.review_date <= addDays(today(), SOON)) return 'Review due soon';
+  return 'In date';
+}
+const RA_TAG = { 'In date': 'ok', 'Review due soon': 'warn', 'Review overdue': 'bad', 'Not published': 'miss', 'No review date': 'warn' };
+export const raTag = (s) => `<span class="tag ${RA_TAG[s]}">${esc(s)}</span>`;
+export function raCounts(sid) {
+  const list = siteRAs(sid), c = { total: list.length, 'In date': 0, 'Review due soon': 0, 'Review overdue': 0, 'Not published': 0, 'No review date': 0, openActs: 0, odActs: 0 };
+  list.forEach((a) => { c[raStatus(a)]++; const o = raOpenActs(a.id); c.openActs += o.length; c.odActs += o.filter(isOd).length; });
+  c.attention = c['Review due soon'] + c['Review overdue'] + c['Not published'] + c['No review date'] + c.odActs + (list.length ? 0 : 1);
+  return c;
+}
+export function raTotals(siteIds) {
+  const t = { total: 0, 'In date': 0, 'Review due soon': 0, 'Review overdue': 0, 'Not published': 0, 'No review date': 0, openActs: 0, odActs: 0, noRA: 0 };
+  siteIds.forEach((sid) => { const c = raCounts(sid); Object.keys(t).forEach((k) => k !== 'noRA' && (t[k] += c[k])); if (!c.total) t.noRA++; });
+  return t;
+}
+// Risk assessments whose review is overdue or due within SOON days, earliest first.
+export const raAttention = (siteIds, limit = 8) => siteIds.flatMap((sid) => siteRAs(sid).filter((a) => ['Review overdue', 'Review due soon'].includes(raStatus(a))))
+  .sort((a, b) => a.review_date.localeCompare(b.review_date)).slice(0, limit);
+// One short cell for the overview table: the most urgent thing about this site's risk assessments.
+function raCell(c) {
+  if (!c.total) return '<span class="tag miss">None</span>';
+  const bits = [];
+  if (c['Review overdue']) bits.push(`<span class="tag bad">${c['Review overdue']} overdue</span>`);
+  if (c['Review due soon']) bits.push(`<span class="tag warn">${c['Review due soon']} due soon</span>`);
+  if (c['Not published']) bits.push(`<span class="tag miss">${c['Not published']} not published</span>`);
+  if (c['No review date']) bits.push(`<span class="tag warn">${c['No review date']} no review date</span>`);
+  if (c.odActs) bits.push(`<span class="tag bad">${c.odActs} overdue action${c.odActs > 1 ? 's' : ''}</span>`);
+  return bits.length ? bits.join(' ') : `<span class="tag ok">${c.total} in date</span>`;
+}
+function raPanel(sid, ctx) {
+  // Builder users (Safetybiz and company admins) create one here; managers go to their Risk assessments page, where the editor lives.
+  const list = siteRAs(sid), cls = `btn sm${list.length ? '' : ' pri'}`;
+  const add = ctx.builder ? `<button class="${cls}" data-act="newRA" data-client="${byId('sites', sid)?.client_id || ''}" data-site="${sid}">+ Risk assessment</button>` : `<a class="${cls}" href="#/ras">+ Risk assessment</a>`;
+  const head = `<div class="sect" style="margin-bottom:8px"><div><h3>Risk assessments</h3><p class="hint" style="margin:2px 0 0">Every risk assessment for this site, when it must next be reviewed and its open actions.</p></div>${add}</div>`;
+  if (!list.length) return `<div class="panel" style="margin-bottom:16px;border-left:4px solid var(--vh)">${head}<p style="margin:0"><b>No risk assessment for this site yet.</b> <span class="muted">Every business must assess its risks, and with 5 or more employees the findings must be written down.</span></p></div>`;
+  return `<div class="panel" style="margin-bottom:16px">${head}<div class="tw"><table class="stack"><thead><tr><th>Risk assessment</th><th>Status</th><th>Staff see</th><th>Review by</th><th>Open actions</th><th></th></tr></thead><tbody>${list.map((a) => {
+    const st = raStatus(a), o = raOpenActs(a.id), od = o.filter(isOd).length;
+    return `<tr class="click" data-go="ra/${a.id}/details"><td data-l="Risk assessment"><b>${esc(a.title || 'Untitled')}</b><br><span class="muted">${esc(a.ref || '')}${a.assessment_date ? ' · assessed ' + fd(a.assessment_date) : ''}</span></td>
+    <td data-l="Status">${raTag(st)}</td><td data-l="Staff see">${a.published_version ? 'v' + a.published_version : '—'}</td>
+    <td data-l="Review by" class="${st === 'Review overdue' ? 'od-t' : ''}">${fd(a.review_date)}</td>
+    <td data-l="Open actions">${o.length ? `<a href="#/ra/${a.id}/actions">${o.length}</a>${od ? ` <span class="tag bad">${od} overdue</span>` : ''}` : '0'}</td>
+    <td><a class="btn sm${['Review overdue', 'Review due soon', 'Not published', 'No review date'].includes(st) ? ' pri' : ''}" href="#/ra/${a.id}/${st === 'Not published' ? 'publish' : 'details'}">${st === 'Not published' ? 'Publish' : st.startsWith('Review') || st === 'No review date' ? 'Review' : 'Open'}</a></td></tr>`;
+  }).join('')}</tbody></table></div></div>`;
+}
+
 // ctx: { admin, clientName(id), clientFilter, base } — base is the route prefix, e.g. 'compliance'
 export function ccView(route, ctx) {
   return route[1] ? ccSite(route[1], ctx) : ccOverview(ctx);
@@ -152,20 +207,29 @@ function siteLabel(s, ctx) { return ctx.admin ? `${ctx.clientName(s.client_id)} 
 function ccOverview(ctx) {
   const sites = rows('sites').filter((s) => (s.status || 'Open') !== 'Archived' && (!ctx.clientFilter || s.client_id === ctx.clientFilter))
     .sort((a, b) => (ctx.admin ? ctx.clientName(a.client_id).localeCompare(ctx.clientName(b.client_id)) : 0) || (b.is_head_office - a.is_head_office) || a.name.localeCompare(b.name));
-  const ids = sites.map((s) => s.id), t = ccTotals(ids), att = ccAttention(ids, 12), low = fhrsLow(ids);
+  const ids = sites.map((s) => s.id), t = ccTotals(ids), r = raTotals(ids), low = fhrsLow(ids);
   fhrsRefreshStale(sites);
-  const list = sites.filter((s) => { const c = siteCounts(s.id); return S.status === 'all' || c.Expired + c['Due soon'] + c.Missing > 0 || fhrsInfo(s)?.low; });
+  // Certificates and risk assessment reviews in one list, earliest date first.
+  const att = ccAttention(ids, 12).map((x) => ({ date: x.d.expiry_date || '', html: (() => { const site = byId('sites', x.sid); return `<a class="li" href="#/${ctx.base}/${x.sid}">${tag(x.s)}<span><b>${esc(x.t.name)}</b><br><span class="muted">${esc(siteLabel(site, ctx))} · ${x.s === 'Expired' ? 'expired' : 'expires'} ${fd(x.d.expiry_date)}</span></span></a>`; })() }))
+    .concat(raAttention(ids, 12).map((a) => { const st = raStatus(a), site = byId('sites', a.site_id); return { date: a.review_date, html: `<a class="li" href="#/ra/${a.id}/details">${raTag(st)}<span><b>${esc(a.title || 'Untitled')}</b> <span class="muted">· risk assessment</span><br><span class="muted">${esc(siteLabel(site, ctx))} · review ${st === 'Review overdue' ? 'was due' : 'due'} ${fd(a.review_date)}</span></span></a>` }; }))
+    .sort((a, b) => a.date.localeCompare(b.date)).slice(0, 16);
+  const list = sites.filter((s) => { const c = siteCounts(s.id); return S.status === 'all' || c.Expired + c['Due soon'] + c.Missing > 0 || fhrsInfo(s)?.low || raCounts(s.id).attention > 0; });
   const stat = (n, l, al) => `<div class="stat${al && n ? ' alert' : ''}"><span>${l}</span><b>${n}</b></div>`;
-  return `<div class="page"><div class="sect"><div><h2>Compliance centre</h2><p class="hint">Certificates, surveys and service records for each site, with expiry dates. ${docTypes().length} document types are tracked per site.</p></div>
+  return `<div class="page"><div class="sect"><div><h2>Compliance centre</h2><p class="hint">Risk assessments, certificates, surveys and service records for each site, with review and expiry dates. ${docTypes().length} document types are tracked per site.</p></div>
   ${ctx.admin ? '<button class="btn" data-act="ccTypes">Document types</button>' : ''}</div>
+  <h3 style="font-size:15px;margin:4px 0 8px">Risk assessments</h3>
+  <div class="stats">${stat(r['In date'], 'In date')}${stat(r['Review due soon'], `Review due in ${SOON} days`, 1)}${stat(r['Review overdue'], 'Review overdue', 1)}${stat(r['Not published'], 'Not published to staff', 1)}${stat(r.noRA, 'Sites with none', 1)}${stat(r.odActs, 'Overdue actions', 1)}</div>
+  <h3 style="font-size:15px;margin:4px 0 8px">Certificates and service records</h3>
   <div class="stats">${stat(t.Valid, 'Valid')}${stat(t['Due soon'], `Due in ${SOON} days`, 1)}${stat(t.Expired, 'Expired', 1)}${stat(t.Missing, 'Missing', 1)}${stat(t['Not applicable'], 'Not applicable')}${stat(low.length, 'Food hygiene 2 or below', 1)}</div>
   ${low.length ? `<div class="panel" style="margin-bottom:16px"><h3 style="font-size:16px;margin-bottom:8px">Food hygiene ratings needing attention</h3>${low.map((s) => `<a class="li" href="#/${ctx.base}/${s.id}">${fhrsChip(s)}<span><b>${esc(siteLabel(s, ctx))}</b><br><span class="muted">Inspected ${fd(s.fhrs.ratingDate)} · ${esc(s.fhrs.authority || '')}</span></span></a>`).join('')}</div>` : ''}
-  ${att.length ? `<div class="panel" style="margin-bottom:16px"><h3 style="font-size:16px;margin-bottom:8px">Expired and due soon</h3>${att.map(({ sid, t: ty, d, s }) => { const site = byId('sites', sid); return `<a class="li" href="#/${ctx.base}/${sid}">${tag(s)}<span><b>${esc(ty.name)}</b><br><span class="muted">${esc(siteLabel(site, ctx))} · ${s === 'Expired' ? 'expired' : 'expires'} ${fd(d.expiry_date)}</span></span></a>`; }).join('')}</div>` : ''}
+  ${att.length ? `<div class="panel" style="margin-bottom:16px"><h3 style="font-size:16px;margin-bottom:8px">Expired and due soon</h3>${att.map((x) => x.html).join('')}</div>` : ''}
   <div class="row" style="margin-bottom:10px">${ctx.admin ? `<select id="cc-client" data-ui="ccClient" style="width:auto"><option value="">All clients</option>${rows('clients').map((c) => `<option value="${c.id}"${ctx.clientFilter === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}
   <div class="seg"><button class="${S.status === 'attention' ? 'on' : ''}" data-act="ccFilter" data-v="attention">Needs attention</button><button class="${S.status === 'all' ? 'on' : ''}" data-act="ccFilter" data-v="all">All sites</button></div></div>
-  ${list.length ? `<div class="tw"><table class="stack"><thead><tr><th>Site</th><th>Food hygiene</th><th>Valid</th><th>Due soon</th><th>Expired</th><th>Missing</th><th>Progress</th></tr></thead><tbody>${list.map((s) => { const c = siteCounts(s.id), need = docTypes().length - c['Not applicable'], pc = need ? Math.round((c.Valid + c['Due soon']) / need * 100) : 100;
-    return `<tr class="click" data-go="${ctx.base}/${s.id}"><td data-l="Site"><b>${esc(s.name)}</b>${ctx.admin ? `<br><span class="muted">${esc(ctx.clientName(s.client_id))}</span>` : ''}</td><td data-l="Food hygiene">${fhrsChip(s)}</td><td data-l="Valid">${c.Valid}</td><td data-l="Due soon">${c['Due soon'] ? `<span class="tag warn">${c['Due soon']}</span>` : 0}</td><td data-l="Expired">${c.Expired ? `<span class="tag bad">${c.Expired}</span>` : 0}</td><td data-l="Missing">${c.Missing ? `<span class="tag miss">${c.Missing}</span>` : 0}</td><td data-l="Progress"><div class="row" style="flex-wrap:nowrap"><div class="prog" style="flex:1"><i style="width:${pc}%"></i></div><span class="muted">${pc}%</span></div></td></tr>`; }).join('')}</tbody></table></div>`
-    : `<div class="empty"><h3>${sites.length ? 'Every site is up to date' : 'No sites yet'}</h3><p class="muted">${sites.length ? 'Nothing expired, due soon or missing. Choose “All sites” to see everything.' : 'Sites appear here once a client is onboarded.'}</p></div>`}</div>`;
+  ${list.length ? `<div class="tw"><table class="stack"><thead><tr><th>Site</th><th>Risk assessments</th><th>Food hygiene</th><th>Valid</th><th>Due soon</th><th>Expired</th><th>Missing</th><th>Progress</th></tr></thead><tbody>${list.map((s) => { const c = siteCounts(s.id), rc = raCounts(s.id);
+    // Progress: certificates in date plus risk assessments in date (a site with no risk assessment counts one missing).
+    const need = docTypes().length - c['Not applicable'] + Math.max(rc.total, 1), okN = c.Valid + c['Due soon'] + rc['In date'] + rc['Review due soon'], pc = need ? Math.round(okN / need * 100) : 100;
+    return `<tr class="click" data-go="${ctx.base}/${s.id}"><td data-l="Site"><b>${esc(s.name)}</b>${ctx.admin ? `<br><span class="muted">${esc(ctx.clientName(s.client_id))}</span>` : ''}</td><td data-l="Risk assessments">${raCell(rc)}</td><td data-l="Food hygiene">${fhrsChip(s)}</td><td data-l="Valid">${c.Valid}</td><td data-l="Due soon">${c['Due soon'] ? `<span class="tag warn">${c['Due soon']}</span>` : 0}</td><td data-l="Expired">${c.Expired ? `<span class="tag bad">${c.Expired}</span>` : 0}</td><td data-l="Missing">${c.Missing ? `<span class="tag miss">${c.Missing}</span>` : 0}</td><td data-l="Progress"><div class="row" style="flex-wrap:nowrap"><div class="prog" style="flex:1"><i style="width:${pc}%"></i></div><span class="muted">${pc}%</span></div></td></tr>`; }).join('')}</tbody></table></div>`
+    : `<div class="empty"><h3>${sites.length ? 'Every site is up to date' : 'No sites yet'}</h3><p class="muted">${sites.length ? 'No risk assessment reviews due and nothing expired, due soon or missing. Choose “All sites” to see everything.' : 'Sites appear here once a client is onboarded.'}</p></div>`}</div>`;
 }
 
 function ccSite(sid, ctx) {
@@ -175,6 +239,7 @@ function ccSite(sid, ctx) {
   return `<div class="page"><a class="btn sm ghost" href="#/${ctx.base}">← Compliance centre</a>
   <div class="sect" style="margin-top:8px"><div><h2>${esc(s.name)}</h2><p class="hint">${ctx.admin ? esc(ctx.clientName(s.client_id)) + ' · ' : ''}${esc(s.address || 'No address recorded')}</p></div>
   <div class="row">${(s.status || 'Open') !== 'Open' ? `<span class="tag ${s.status === 'Archived' ? 'bad' : 'warn'}">${esc(s.status)}</span>` : ''}${tag('Valid')} ${c.Valid} ${tag('Due soon')} ${c['Due soon']} ${tag('Expired')} ${c.Expired} ${tag('Missing')} ${c.Missing}${ctx.siteDetails ? `<a class="btn sm" href="#/site/${sid}">Site details</a>` : ''}${ctx.admin ? `<button class="btn sm pri" data-act="svNew" data-s="${sid}">+ Service job</button>` : ''}</div></div>
+  ${raPanel(sid, ctx)}
   ${defectsPanel(sid)}
   ${fhrsPanel(s)}
   <h3 style="font-size:16px;margin:6px 0 10px">Certificates and service records</h3>

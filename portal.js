@@ -4,7 +4,7 @@ import {
   fetchAll, rows, byId, ins, upd, del, niceError, shell, signFormHTML, mountPad, submitSignOff, sendInvite,
 } from './core.js';
 import { assessmentPDF, signOffsPDF, ctlScore, ctlLabel } from './pdf.js';
-import { ccView, ccClick, fhrsChip, siteCounts } from './compliance.js';
+import { ccView, ccClick, fhrsChip, siteCounts, raTotals } from './compliance.js';
 import { FORMS } from './services.js';
 import { photoStrip, photoList } from './photos.js';
 
@@ -19,9 +19,9 @@ export async function loadPortal(me) {
   S.me = me;
   const ackCols = 'id,assessment_id,version,user_id,email,full_name,job_title,method,site_id,statement,acknowledged_at';
   const tasks = [fetchAll('clients'), fetchAll('sites'), fetchAll('published_assessments'), fetchAll('actions'), fetchAll('acknowledgements', ackCols)];
-  if (isMgr()) tasks.push(fetchAll('portal_invites'), fetchAll('profiles'), fetchAll('compliance_doc_types'), fetchAll('site_documents'), fetchAll('org_units'), fetchAll('site_fhrs_history'), fetchAll('service_jobs'));
-  const [clients, sites, pubs, actions, acks, invites = [], profiles = [], cdt = [], sdocs = [], units = [], fhist = [], svjobs = []] = await Promise.all(tasks);
-  Object.assign(D, { clients, sites, published_assessments: pubs, actions, acknowledgements: acks, portal_invites: invites, profiles, compliance_doc_types: cdt, site_documents: sdocs, org_units: units, site_fhrs_history: fhist, service_jobs: svjobs });
+  if (isMgr()) tasks.push(fetchAll('portal_invites'), fetchAll('profiles'), fetchAll('compliance_doc_types'), fetchAll('site_documents'), fetchAll('org_units'), fetchAll('site_fhrs_history'), fetchAll('service_jobs'), fetchAll('assessments'));
+  const [clients, sites, pubs, actions, acks, invites = [], profiles = [], cdt = [], sdocs = [], units = [], fhist = [], svjobs = [], ras = []] = await Promise.all(tasks);
+  Object.assign(D, { clients, sites, published_assessments: pubs, actions, acknowledgements: acks, portal_invites: invites, profiles, compliance_doc_types: cdt, site_documents: sdocs, org_units: units, site_fhrs_history: fhist, service_jobs: svjobs, assessments: ras });
 }
 
 // latest published version of each assessment
@@ -33,6 +33,8 @@ function latest() {
     .filter((a) => a.status !== 'Archived').sort((a, b) => (a.title || '').localeCompare(b.title || ''));
 }
 const sName = (id) => byId('sites', id)?.name || '';
+// Compliance centre menu count: certificates expired or due soon, plus risk assessment reviews overdue or due soon.
+const ccBadge = () => { const ids = rows('sites').map((x) => x.id), r = raTotals(ids); let n = r['Review overdue'] + r['Review due soon']; ids.forEach((id) => { const c = siteCounts(id); n += c.Expired + c['Due soon']; }); return n || ''; };
 const company = () => rows('clients')[0]?.name || '';
 const mySigned = (a) => rows('acknowledgements').find((k) => k.assessment_id === a.id && k.version === a.version && k.method === 'Own account' && k.user_id === S.me.id);
 const audience = (a) => rows('portal_invites').filter((i) => i.role === 'client_admin' || !i.site_id || i.site_id === a.site_id);
@@ -47,7 +49,7 @@ export function portalView(r) {
   // Staff: My risk assessments, Awaiting my acknowledgement, My sign-off history. (No certificates, service jobs, reports or settings.)
   const nav = isMgr()
     ? [{ k: 'home', href: '', icon: 'dash', label: 'Dashboard' }, { k: 'sites', href: 'sites', icon: 'site', label: 'Assigned sites' }, { k: 'ras', href: 'ras', icon: 'ra', label: 'Risk assessments', c: todo || '' },
-      { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre' }, { k: 'actions', href: 'actions', icon: 'acts', label: 'Actions', c: openActs || '' }, { k: 'staff', href: 'staff', icon: 'team', label: 'People' }, { k: 'records', href: 'records', icon: 'sign', label: 'Sign-offs' }]
+      { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre', c: ccBadge() }, { k: 'actions', href: 'actions', icon: 'acts', label: 'Actions', c: openActs || '' }, { k: 'staff', href: 'staff', icon: 'team', label: 'People' }, { k: 'records', href: 'records', icon: 'sign', label: 'Sign-offs' }]
     : [{ k: 'home', href: '', icon: 'ra', label: 'My risk assessments' }, { k: 'todo', href: 'todo', icon: 'acts', label: 'Awaiting my acknowledgement', c: todo || '' }, { k: 'history', href: 'history', icon: 'sign', label: 'My sign-off history' }];
   let active = 'home', title = isMgr() ? 'Dashboard' : 'My risk assessments', body;
   if (r[0] === 'a') { active = isMgr() ? 'ras' : 'home'; title = 'Risk assessment'; body = vAssessment(r[1]); }
