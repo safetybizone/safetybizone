@@ -181,7 +181,7 @@ export function checklistsHTML(c, meta = {}) {
 }
 // The table part of one printed checklist (also used by the Template library).
 export function ckBody(k, lim = {}) {
-  const days = k.days || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const days = Array.isArray(k.days) && k.days.length ? k.days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   if (k.kind === 'tick') return `<table class="tick"><tr><th>Check</th>${days.map((d) => `<th style="width:8%">${d}</th>`).join('')}</tr>${(k.items || []).map((x) => `<tr><td>${e(x)}</td>${'<td></td>'.repeat(days.length)}</tr>`).join('')}<tr><td><b>Initials</b></td>${'<td></td>'.repeat(days.length)}</tr></table><p class="muted">${e(k.tick_note || 'Tick each check. If anything is wrong, put a cross and write what you did in the corrective action log.')}</p>`;
   else if (k.kind === 'units') return `<table><tr><th style="width:16%">Fridge / freezer</th>${days.map((d) => `<th colspan="2" style="text-align:center">${d}</th>`).join('')}</tr><tr><th></th>${'<th>AM</th><th>PM</th>'.repeat(7)}</tr>${(`<tr><td></td>${'<td></td>'.repeat(14)}</tr>`).repeat(k.units || 6)}<tr><td><b>Initials</b></td>${'<td></td>'.repeat(14)}</tr></table>
 <p class="muted">${e(lim.fridge ? `Fridges: critical limit ${lim.fridge}. Freezers: critical limit ${lim.freezer || '-15 °C or below'}.` : k.note || '')} Record AM and PM. If out of range, follow the corrective actions in the plan and write them below.</p><table><tr><th>Date and time</th><th>Unit</th><th>Reading</th><th>Action taken</th><th>Initials</th></tr>${'<tr><td></td><td></td><td></td><td></td><td></td></tr>'.repeat(4)}</table>`;
