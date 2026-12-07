@@ -36,6 +36,7 @@ Security is enforced by the database itself (Postgres row-level security), not b
 | `migration-014-site-managers.sql` | Sites created by Safetybiz only; site managers; Pending setup status. |
 | `migration-015-field-fixes.sql` | Published or signed risk assessments keep their organisation and site; business types (mapped to topic library sectors) on sites. |
 | `migration-016-manager-ras.sql` | Managers create and edit risk assessments for their own sites; locked versions (frozen, not shown to staff until published); manager sign-off of a locked version, separate from staff acknowledgements. |
+| `migration-023-template-library.sql`, `data-023-template-library.sql` | Template library (separate from the Topic library): 45 Safetybiz starter documents for health and safety, fire safety and food safety (fire risk assessment, fire alarm and emergency lighting service records, checks, logs, forms, policies, SOPs). Only superadmins change it; organisation admins and managers print and download. Rollback: `rollback-023-template-library.sql`. Starter data is built by `library/build_starter.py`. |
 | `rollback-release-a.sql` | Undoes migrations 013 and 014 (Release A). |
 | `backup-011.sql`, `rollback-011.sql`, `data-011-head-offices.sql` | Snapshot before 011, its rollback, and the one-off head office clean-up. |
 | `DEVELOPMENT_STATUS.md` | Current architecture, decisions and outstanding work. |

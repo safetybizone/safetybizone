@@ -273,3 +273,10 @@ table.svreg td{padding:4px 6px}table.svreg input,table.svreg select{min-height:3
 .g2 .tn input{max-width:170px}
 .g2 .tn .muted{font-size:12.5px}
 .pwbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 28px 0;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}.pwbar span{flex:1;min-width:200px}
+/* Template library */
+.lbtiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.lbt{display:grid;gap:3px;text-align:left;padding:14px 16px;border:1.5px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;font:inherit;color:var(--ink)}
+.lbt b{font-size:16px}.lbt .ic{font-size:22px;line-height:1}.lbt:hover{border-color:var(--teal)}
+.lbt.on{border-color:var(--teal);background:var(--soft);box-shadow:inset 0 0 0 1px var(--teal)}
+.page .seg{flex-wrap:wrap}
+@media (max-width:760px){.lbtiles{gap:8px}.lbt{padding:10px;font-size:13px}.lbt b{font-size:14px}.lbt .lbh{display:none}}
