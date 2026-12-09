@@ -177,7 +177,7 @@ export async function loadAdmin(me) {
   ]);
   Object.assign(D, { clients, sites, portal_invites: invites, profiles, hazard_register: hreg, control_register: creg, hazard_register_controls: hrc, assessments: ras,
     assessment_hazards: hz, assessment_controls: ctl, actions: acts, audits, published_assessments: pubs, acknowledgements: acks, topic_library: topics, topic_hazards: thz, topic_controls: tct, compliance_doc_types: cdt, site_documents: sdocs, site_fhrs_history: fhist, org_units: units, service_jobs: svjobs, legal_entities: ents, site_brands: sbrands, site_managers: smgrs, business_types: btypes, manager_signoffs: msigns });
-  if (me.role === 'admin') D.job_templates = await fetchAll('job_templates').catch(() => []); // job templates for service jobs (Template library)
+  if (me.role === 'admin') [D.job_templates, D.job_template_versions] = await Promise.all([fetchAll('job_templates').catch(() => []), fetchAll('job_template_versions').catch(() => [])]); // job templates and their versions (Template library)
   if (S.asCo) viewAs(S.asCo);
 }
 // Managers (B2): the portal is loaded first; this adds what the risk assessment screens need. The database limits every table to their sites.

@@ -7,7 +7,7 @@
 import { sb, $, esc, fd, today, uid, toast, openModal, closeModal, fetchAll, rows, byId, niceError, D } from './core.js';
 import { page, ckBody, openPrint } from './food-doc.js';
 import { LOGO } from './pdf.js';
-import { FORMS, mergeForm, resolveTpl, standardTpl } from './services.js';
+import { jobsView, jobPage, jobClick, jobsField, jobsCount } from './jobtpl.js';
 
 export const AREAS = ['Health and safety', 'Fire safety', 'Food safety'];
 const KINDS = [['Assessment', 'Assessments'], ['Checklist', 'Checklists'], ['Log', 'Logs and records'], ['Form', 'Forms'], ['Policy', 'Policies'], ['SOP', 'Procedures (SOPs)']];
@@ -36,91 +36,11 @@ export function libView(r, ctx) {
   CTX = ctx;
   if (!S.loaded) { libLoad().then(() => window.__render()); return '<div class="page"><p class="muted">Loading templates…</p></div>'; }
   if (!CTX.admin) return shopView();
-  const n = rows('job_templates').filter((t) => t.active).length + Object.keys(FORMS).filter((k) => !standardTpl(k)).length;
-  const tabs = `<div class="seg" style="margin-bottom:14px"><button class="${S.tab === 'jobs' ? 'on' : ''}" data-act="lbTab" data-v="jobs">Job templates (${n})</button><button class="${S.tab === 'shop' ? 'on' : ''}" data-act="lbTab" data-v="shop">Shop check templates (${all().length})</button></div>`;
-  return (S.tab === 'jobs' ? jobsView() : shopView()).replace('<div class="page">', '<div class="page">' + tabs);
+  if (r[1] === 'job') return jobPage(r[2], r[3], CTX);
+  const tabs = `<div class="seg" style="margin-bottom:14px"><button class="${S.tab === 'jobs' ? 'on' : ''}" data-act="lbTab" data-v="jobs">Job templates (${jobsCount()})</button><button class="${S.tab === 'shop' ? 'on' : ''}" data-act="lbTab" data-v="shop">Shop check templates (${all().length})</button></div>`;
+  return (S.tab === 'jobs' ? jobsView(CTX, S.q) : shopView()).replace('<div class="page">', '<div class="page">' + tabs);
 }
 
-// ---------- job templates (Safetybiz) ----------
-const SVC_ORDER = ['fra', 'fa', 'el', 'ext', 'pat', 'mfc'];
-const qCount = (f) => f.groups.reduce((n, g) => n + g.items.length, 0);
-const svcTag = (k) => `<span class="svt" style="background:${FORMS[k].color}">${esc(FORMS[k].short)}</span>`;
-function jobsView() {
-  const q = S.q.toLowerCase(), tpls = rows('job_templates').filter((t) => CTX.super || t.active);
-  const match = (txt) => !q || txt.toLowerCase().includes(q);
-  const row = (svc, t) => { const f = t ? mergeForm(FORMS[svc], resolveTpl(t)) : FORMS[svc];
-    return `<tr${t && CTX.super ? ` class="click" data-act="lbJob" data-id="${t.id}"` : ''}><td data-l="Template"><b>${esc(t ? t.name : 'Standard ' + FORMS[svc].name.toLowerCase())}</b>${t && !t.active ? ' <span class="tag">Retired</span>' : ''}${!t || t.is_standard ? ' <span class="tag ok">Standard</span>' : ''}<br><span class="muted">${esc(t ? t.description || '' : FORMS[svc].std)}</span></td>
-      <td data-l="Questions">${f.groups.length} section${f.groups.length === 1 ? '' : 's'} · ${qCount(f)} questions${t && !t.is_standard && !t.replace_groups && t.groups.length ? `<br><span class="muted">${t.groups.length} sections added to the standard form</span>` : ''}</td>
-      <td data-l="Next due">${t?.months || FORMS[svc].defMonths} month${(t?.months || FORMS[svc].defMonths) === 1 ? '' : 's'}</td><td data-l="Version">${t ? 'v' + t.version + '<br><span class="muted">' + fd(t.updated_at) + '</span>' : '—'}</td>
-      <td><div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="lbJobView" data-s="${svc}"${t ? ` data-id="${t.id}"` : ''}>Questions</button>${t && !t.active ? '' : `<button class="btn sm pri" data-act="svNew" data-t="${svc}"${t ? ` data-tpl="${t.id}"` : ''}>Start a job</button>`}</div></td></tr>`; };
-  const blocks = SVC_ORDER.map((svc) => { const list = tpls.filter((t) => t.service === svc && match([t.name, t.description, FORMS[svc].name].join(' '))).sort((a, b) => b.is_standard - a.is_standard || a.sort - b.sort || a.name.localeCompare(b.name));
-    const std = !tpls.some((t) => t.service === svc && t.is_standard) && match(FORMS[svc].name);
-    if (!list.length && !std) return '';
-    return `<h3 style="font-size:16px;margin:18px 0 8px;display:flex;gap:8px;align-items:center">${svcTag(svc)} ${esc(FORMS[svc].name)}</h3><div class="tw"><table class="stack"><thead><tr><th>Template</th><th>Questions</th><th>Next due</th><th>Version</th><th></th></tr></thead><tbody>${std ? row(svc) : ''}${list.map((t) => row(svc, t)).join('')}</tbody></table></div>`; }).join('');
-  return `<div class="page"><div class="sect"><div><h2>Template library</h2><p class="hint">Job templates for Safetybiz engineers. Pick one when you start a service job: the engineer fills it in on site, the certificate is issued and filed in the site's Compliance centre as usual. Editing a template never changes a job already started.</p></div>${CTX.super ? '<button class="btn pri" data-act="lbJob">+ New job template</button>' : ''}</div>
-  <div class="row" style="margin-bottom:6px"><input id="lb-q" type="search" data-lb="q" value="${esc(S.q)}" placeholder="Search job templates, e.g. care home, commissioning…" style="max-width:340px"></div>
-  ${blocks || '<div class="empty"><h3>No job templates found</h3><p class="muted">Try another search.</p></div>'}</div>`;
-}
-function jobPreview(svc, id) {
-  const t = id ? byId('job_templates', id) : null, f = t ? mergeForm(FORMS[svc], resolveTpl(t)) : FORMS[svc], added = new Set(t && !t.is_standard && !t.replace_groups ? t.groups.map((g) => g.t) : []);
-  openModal(`<h3>${esc(t ? t.name : 'Standard ' + FORMS[svc].name.toLowerCase())}</h3><p class="hint" style="margin-top:-6px">${esc(f.title)} · ${f.groups.length} sections · ${qCount(f)} questions${t?.visit_type ? ' · visit type ' + esc(t.visit_type) : ''}</p>
-  ${t && (t.fields || []).length ? `<h4 style="margin:10px 0 4px">Extra details</h4><p class="muted" style="margin:0">${t.fields.map((x) => esc(x.l)).join(' · ')}</p>` : ''}
-  ${f.groups.map((g) => `<h4 style="margin:12px 0 4px">${esc(g.t)}${g.only ? ` <span class="muted">(only on ${esc(g.only)} visits)</span>` : g.not ? ` <span class="muted">(not on ${esc(g.not)} visits)</span>` : ''}${added.has(g.t) ? ' <span class="tag warn">Template</span>' : ''}</h4><ul style="margin:0;padding-left:18px">${g.items.map(([k, q]) => `<li><b>${esc(k)}</b> ${esc(q)}</li>`).join('')}</ul>`).join('')}
-  <div class="ft"><button class="btn" data-act="close">Close</button>${t && !t.active ? '' : `<button class="btn pri" data-act="svNew" data-t="${svc}"${t ? ` data-tpl="${t.id}"` : ''}>Start a job</button>`}</div>`, true);
-}
-// Editor text: extra details are one per line ("Label" or "Label: option / option"; start with "Long:" for a text box);
-// sections start with "## Heading", then one question per line, optionally "ref | question".
-const fieldsToText = (fs) => (fs || []).map((x) => (x.t === 'area' ? 'Long: ' : '') + x.l + (x.o ? ': ' + x.o.join('; ') : '')).join('\n');
-function textToFields(txt, old) {
-  return txt.split('\n').map((l) => l.trim()).filter(Boolean).map((l, i) => { const long = /^long:\s*/i.test(l); l = l.replace(/^long:\s*/i, '');
-    const m = /^([^:]+):\s*(.+;.+)$/.exec(l), label = (m ? m[1] : l).trim(), prev = (old || []).find((x) => x.l === label);
-    const f = { k: prev ? prev.k : 'x' + i + '_' + label.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12), l: label };
-    if (m) f.o = m[2].split(';').map((x) => x.trim()).filter(Boolean); if (long) f.t = 'area'; else if (prev && prev.t && prev.t !== 'area') f.t = prev.t; return f; });
-}
-const groupsToText = (gs) => (gs || []).map((g) => `## ${g.t}${g.only ? ` (only on: ${g.only})` : g.not ? ` (not on: ${g.not})` : ''}\n${g.items.map(([k, q]) => `${k} | ${q}`).join('\n')}`).join('\n\n');
-function textToGroups(txt, prefix) {
-  const out = []; let cur = null, n = 0;
-  txt.split('\n').map((l) => l.trim()).filter(Boolean).forEach((l) => {
-    if (l.startsWith('##')) { const h = l.replace(/^#+\s*/, ''), m = /\s*\((only|not) on:\s*([^)]+)\)\s*$/i.exec(h); cur = { t: h.replace(/\s*\((only|not) on:[^)]*\)\s*$/i, ''), items: [] }; if (m) cur[m[1].toLowerCase()] = m[2].trim(); out.push(cur); return; }
-    if (!cur) { cur = { t: 'Checks', items: [] }; out.push(cur); }
-    const m = /^([^|]{1,12})\|\s*(.+)$/.exec(l); n++;
-    cur.items.push(m ? [m[1].trim(), m[2].trim()] : [`${prefix}${n}`, l]);
-  });
-  return out.filter((g) => g.items.length);
-}
-function jobModal(id) {
-  const t = id ? byId('job_templates', id) : { service: 'fra', name: '', description: '', title: '', visit_type: '', months: null, fields: [], groups: [], replace_groups: false, preset: {}, active: true, version: 0 };
-  const vt = (svc, v) => `<option value="">Standard (${esc(FORMS[svc].visitTypes[0])})</option>${FORMS[svc].visitTypes.map((x) => `<option${x === v ? ' selected' : ''}>${esc(x)}</option>`).join('')}`;
-  openModal(`<h3>${id ? 'Edit job template' : 'New job template'}</h3>${id ? `<p class="hint" style="margin-top:-6px">Version ${t.version}. Saving makes version ${t.version + 1}; jobs already started keep the version they started with.</p>` : ''}
-  <div class="g2"><label class="full">Name<input id="jt-n" value="${esc(t.name)}" placeholder="e.g. Fire risk assessment – HMO"></label>
-  <label>Service<select id="jt-s"${id ? ' disabled' : ''}>${SVC_ORDER.map((k) => `<option value="${k}"${k === t.service ? ' selected' : ''}>${esc(FORMS[k].name)}</option>`).join('')}</select></label>
-  <label>Certificate title (optional)<input id="jt-ti" value="${esc(t.title || '')}" placeholder="${esc(FORMS[t.service].title)}"></label>
-  <label>Visit type<select id="jt-vt">${vt(t.service, t.visit_type)}</select></label><label>Next due after (months)<input id="jt-m" type="number" min="1" max="60" value="${t.months || ''}" placeholder="${FORMS[t.service].defMonths}"></label>
-  <label class="full">Short description<textarea id="jt-d" style="min-height:56px">${esc(t.description || '')}</textarea></label>
-  ${t.is_standard ? '<p class="hint full" style="margin:0">This is the standard form for this service: new jobs use it, and other templates for this service add their sections to it. A section can show on some visits only: add "(only on: Annual)" or "(not on: Monthly)" after its heading.</p>' : ''}<label class="full"${t.is_standard ? ' style="display:none"' : ''}>Questions<select id="jt-r"><option value="add"${t.replace_groups ? '' : ' selected'}>Standard questions, plus the sections below</option><option value="replace"${t.replace_groups ? ' selected' : ''}>Only the sections below</option></select></label>
-  <label class="full">Sections and questions: start each section with ## and its heading, then one question per line. You can give a reference first, like "4.1a | question".<textarea id="jt-g" style="min-height:240px;font-family:ui-monospace,monospace;font-size:13px">${esc(groupsToText(t.groups))}</textarea></label>
-  <label class="full">Extra details to fill in, one per line. Add choices after a colon, separated by semicolons ("Sprinklers: None; Whole building"); start with "Long:" for a bigger box.<textarea id="jt-f" style="min-height:90px">${esc(fieldsToText(t.fields))}</textarea></label></div>
-  <div class="ft">${id && !t.is_standard ? `<button class="btn ${t.active ? 'dng' : ''}" data-act="lbJobRetire" data-id="${id}" style="margin-right:auto">${t.active ? 'Retire' : 'Bring back'}</button>` : ''}<button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="lbJobSave" data-id="${id || ''}">Save job template</button></div>`, true);
-  $('#jt-s').onchange = (e) => { $('#jt-vt').innerHTML = vt(e.target.value, ''); $('#jt-ti').placeholder = FORMS[e.target.value].title; $('#jt-m').placeholder = FORMS[e.target.value].defMonths; };
-}
-async function jobSave(id, btn) {
-  const t = id ? byId('job_templates', id) : null, name = $('#jt-n').value.trim(), svc = t ? t.service : $('#jt-s').value;
-  if (!name) return toast('Enter a name', true);
-  const groups = textToGroups($('#jt-g').value, 'T'), replace = t?.is_standard ? true : $('#jt-r').value === 'replace';
-  if (replace && !groups.length) return toast('Add at least one section of questions', true);
-  const std = !replace && standardTpl(svc);
-  const refs = groups.flatMap((g) => g.items.map(([k]) => k)), base = replace ? [] : (std ? std.groups : FORMS[svc].groups).flatMap((g) => g.items.map(([k]) => k));
-  const dup = refs.find((k, i) => refs.indexOf(k) !== i || base.includes(k)); if (dup) return toast(`The reference "${dup}" is used twice. Give each question its own reference.`, true);
-  const m = +$('#jt-m').value || null;
-  const row = { service: svc, name, description: $('#jt-d').value.trim() || null, title: $('#jt-ti').value.trim() || null, visit_type: $('#jt-vt').value || null, months: m && m >= 1 && m <= 60 ? m : null,
-    replace_groups: replace, groups, fields: textToFields($('#jt-f').value, t?.fields) };
-  if (t) row.version = t.version + 1;
-  btn.disabled = true;
-  const { data, error } = await (t ? sb.from('job_templates').update(row).eq('id', id).select().single() : sb.from('job_templates').insert(row).select().single());
-  if (error) { btn.disabled = false; return toast(niceError(error), true); }
-  D.job_templates = rows('job_templates').filter((x) => x.id !== data.id).concat(data);
-  closeModal(); toast(t ? `Saved as version ${data.version}` : 'Job template added'); window.__render();
-}
 function shopView() {
   const q = S.q.toLowerCase();
   const base = all(), list = base.filter((t) => (!S.area || t.area === S.area) && (!S.kind || t.kind === S.kind)
@@ -258,7 +178,7 @@ async function save(id, btn) {
 export async function libClick(e, b) {
   const a = b.dataset.act, t = b.dataset.id ? byId('library_templates', b.dataset.id) : null;
   if (a === 'lbTab') { S.tab = b.dataset.v; S.q = ''; return window.__render(); }
-  if (a === 'lbJobView') return jobPreview(b.dataset.s, b.dataset.id);
+  if (CTX.admin && (a.startsWith('lbJob') || a.startsWith('lbEd') || a.startsWith('lbPv')) && await jobClick(a, b)) return;
   if (a === 'lbArea') { S.area = S.area === b.dataset.v ? '' : b.dataset.v; S.kind = ''; return window.__render(); }
   if (a === 'lbKind') { S.kind = b.dataset.v; return window.__render(); }
   if (a === 'lbClear') { S.area = ''; S.kind = ''; S.q = ''; return window.__render(); }
@@ -271,13 +191,6 @@ export async function libClick(e, b) {
   }
   if (!CTX.super) return;
   if (a === 'lbEdit') return editModal(b.dataset.id);
-  if (a === 'lbJob') return jobModal(b.dataset.id);
-  if (a === 'lbJobSave') return jobSave(b.dataset.id, b);
-  if (a === 'lbJobRetire' && b.dataset.id) {
-    const t = byId('job_templates', b.dataset.id), { data, error } = await sb.from('job_templates').update({ active: !t.active }).eq('id', t.id).select().single();
-    if (error) return toast(niceError(error), true);
-    Object.assign(t, data); closeModal(); toast(t.active ? 'Job template is back' : 'Job template retired: engineers can no longer pick it'); window.__render();
-  }
   if (a === 'lbSave') return save(b.dataset.id, b);
   if (a === 'lbRetire' && t) {
     const { data, error } = await sb.from('library_templates').update({ active: !t.active }).eq('id', t.id).select().single();
@@ -286,5 +199,5 @@ export async function libClick(e, b) {
   }
 }
 // Search box. Returns true when the page should re-render.
-export function libField(el) { if (el.dataset.lb === 'q') { S.q = el.value; return true; } return false; }
-export const libCount = () => (S.loaded ? all().filter((t) => t.active).length + rows('job_templates').filter((t) => t.active).length : '');
+export function libField(el) { if (el.dataset.lb === 'q') { S.q = el.value; return true; } return jobsField(el); }
+export const libCount = () => (S.loaded ? all().filter((t) => t.active).length + jobsCount() : '');
