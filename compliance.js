@@ -127,9 +127,12 @@ export function docStatus(d) {
 }
 const TAG = { Valid: 'ok', 'Due soon': 'warn', Expired: 'bad', Missing: 'miss', 'Not applicable': '' };
 const tag = (s) => `<span class="tag ${TAG[s]}">${esc(s)}</span>`;
+// A type that doesn't apply by default (e.g. Monthly fire safety check) only counts at sites that have one.
+const optionalGap = (sid, t) => t.default_applies === false && !current(sid, t.id);
+const siteTypes = (sid) => docTypes().filter((t) => !optionalGap(sid, t));
 export function siteCounts(sid) {
   const c = { Valid: 0, 'Due soon': 0, Expired: 0, Missing: 0, 'Not applicable': 0 };
-  docTypes().forEach((t) => c[docStatus(current(sid, t.id))]++);
+  siteTypes(sid).forEach((t) => c[docStatus(current(sid, t.id))]++);
   return c;
 }
 export function ccTotals(siteIds) {
@@ -139,7 +142,7 @@ export function ccTotals(siteIds) {
 }
 export function ccAttention(siteIds, limit = 8) {
   const out = [];
-  siteIds.forEach((sid) => docTypes().forEach((t) => { const d = current(sid, t.id), s = docStatus(d); if (s === 'Expired' || s === 'Due soon') out.push({ sid, t, d, s }); }));
+  siteIds.forEach((sid) => siteTypes(sid).forEach((t) => { const d = current(sid, t.id), s = docStatus(d); if (s === 'Expired' || s === 'Due soon') out.push({ sid, t, d, s }); }));
   return out.sort((a, b) => (a.d.expiry_date || '').localeCompare(b.d.expiry_date || '')).slice(0, limit);
 }
 
@@ -227,7 +230,7 @@ function ccOverview(ctx) {
   <div class="seg"><button class="${S.status === 'attention' ? 'on' : ''}" data-act="ccFilter" data-v="attention">Needs attention</button><button class="${S.status === 'all' ? 'on' : ''}" data-act="ccFilter" data-v="all">All sites</button></div></div>
   ${list.length ? `<div class="tw"><table class="stack"><thead><tr><th>Site</th><th>Risk assessments</th><th>Food hygiene</th><th>Valid</th><th>Due soon</th><th>Expired</th><th>Missing</th><th>Progress</th></tr></thead><tbody>${list.map((s) => { const c = siteCounts(s.id), rc = raCounts(s.id);
     // Progress: certificates in date plus risk assessments in date (a site with no risk assessment counts one missing).
-    const need = docTypes().length - c['Not applicable'] + Math.max(rc.total, 1), okN = c.Valid + c['Due soon'] + rc['In date'] + rc['Review due soon'], pc = need ? Math.round(okN / need * 100) : 100;
+    const need = siteTypes(s.id).length - c['Not applicable'] + Math.max(rc.total, 1), okN = c.Valid + c['Due soon'] + rc['In date'] + rc['Review due soon'], pc = need ? Math.round(okN / need * 100) : 100;
     return `<tr class="click" data-go="${ctx.base}/${s.id}"><td data-l="Site"><b>${esc(s.name)}</b>${ctx.admin ? `<br><span class="muted">${esc(ctx.clientName(s.client_id))}</span>` : ''}</td><td data-l="Risk assessments">${raCell(rc)}</td><td data-l="Food hygiene">${fhrsChip(s)}</td><td data-l="Valid">${c.Valid}</td><td data-l="Due soon">${c['Due soon'] ? `<span class="tag warn">${c['Due soon']}</span>` : 0}</td><td data-l="Expired">${c.Expired ? `<span class="tag bad">${c.Expired}</span>` : 0}</td><td data-l="Missing">${c.Missing ? `<span class="tag miss">${c.Missing}</span>` : 0}</td><td data-l="Progress"><div class="row" style="flex-wrap:nowrap"><div class="prog" style="flex:1"><i style="width:${pc}%"></i></div><span class="muted">${pc}%</span></div></td></tr>`; }).join('')}</tbody></table></div>`
     : `<div class="empty"><h3>${sites.length ? 'Every site is up to date' : 'No sites yet'}</h3><p class="muted">${sites.length ? 'No risk assessment reviews due and nothing expired, due soon or missing. Choose “All sites” to see everything.' : 'Sites appear here once a client is onboarded.'}</p></div>`}</div>`;
 }
@@ -243,7 +246,7 @@ function ccSite(sid, ctx) {
   ${defectsPanel(sid)}
   ${fhrsPanel(s)}
   <h3 style="font-size:16px;margin:6px 0 10px">Certificates and service records</h3>
-  <div class="tw"><table class="stack"><thead><tr><th>Document</th><th>Status</th><th>Issued</th><th>Expires</th><th>Provider / reference</th><th>File</th><th></th></tr></thead><tbody>${docTypes().map((t) => {
+  <div class="tw"><table class="stack"><thead><tr><th>Document</th><th>Status</th><th>Issued</th><th>Expires</th><th>Provider / reference</th><th>File</th><th></th></tr></thead><tbody>${siteTypes(sid).map((t) => {
     const d = current(sid, t.id), st = docStatus(d), h = history(sid, t.id).filter((x) => x.file_path).length, live = d && !d.not_applicable && (d.file_path || d.issue_date);
     return `<tr><td data-l="Document"><b>${esc(t.name)}</b><br><span class="muted">${esc(t.category)}${t.validity_months ? ` · every ${t.validity_months >= 12 && t.validity_months % 12 === 0 ? (t.validity_months / 12) + (t.validity_months === 12 ? ' year' : ' years') : t.validity_months + ' months'}` : ''}</span></td>
     <td data-l="Status">${tag(st)}</td><td data-l="Issued">${live ? fd(d.issue_date) : '—'}</td><td data-l="Expires" class="${st === 'Expired' ? 'od-t' : ''}">${live ? fd(d.expiry_date) : '—'}</td>
