@@ -11,6 +11,7 @@ export const SVC_ORDER = ['fra', 'fa', 'el', 'ext', 'pat', 'mfc'];
 const SVC_HEAD = { fra: 'Fire risk assessment', fa: 'Fire alarm', el: 'Emergency lighting', ext: 'Fire extinguishers', pat: 'Portable appliances (PAT)', mfc: 'Monthly visits' };
 const SCOPES = ['Whole form and client document', 'Changed sections only', 'Client document wording only'];
 const J = { st: '', ed: null, pv: null };
+const TOOK = 'Taken back to draft for editing.'; // note left when a version awaiting review is taken back to edit
 let CTX = { super: false };
 
 // ---------- data ----------
@@ -52,7 +53,7 @@ export function jobsView(ctx, q) {
     return `<tr class="click" data-act="lbJobOpen" data-id="${t.id}"><td data-l="Template"><b>${esc(t.name)}</b>${t.is_standard ? ' <span class="tag ok">Standard</span>' : ''}<br><span class="muted" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(t.description || '')}</span></td>
       <td data-l="Engineer form">${formSize(f)}</td><td data-l="Client receives">${esc(docTitle(t, lv || pv))}</td>
       <td data-l="Live version">${lv ? `v${lv.version}<br><span class="muted">${fd(lv.published_at)}</span>` : '—'}</td><td data-l="Status">${status}</td>
-      <td><div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="lbJobPrev" data-id="${t.id}">Preview</button>${CTX.super ? `<button class="btn sm" data-act="lbJobCopy" data-id="${t.id}">Copy</button>` : ''}${pickable(t) ? `<button class="btn sm pri" data-act="svNew" data-tpl="${t.id}">Start a job</button>` : ''}</div></td></tr>`; };
+      <td><div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="lbJobPrev" data-id="${t.id}">Preview</button>${CTX.super && t.active ? `<button class="btn sm" data-act="lbJobEdit" data-id="${t.id}">Edit</button>` : ''}${CTX.super ? `<button class="btn sm" data-act="lbJobCopy" data-id="${t.id}">Copy</button>` : ''}${pickable(t) ? `<button class="btn sm pri" data-act="svNew" data-tpl="${t.id}">Start a job</button>` : ''}</div></td></tr>`; };
   const blocks = SVC_ORDER.map((svc) => { const list = rows('job_templates').filter((t) => t.service === svc && show(t)).sort((a, b) => b.is_standard - a.is_standard || a.sort - b.sort || a.name.localeCompare(b.name));
     return list.length ? `<h3 style="font-size:16px;margin:18px 0 8px;display:flex;gap:8px;align-items:center">${svcTag(svc)} ${esc(SVC_HEAD[svc])}</h3><div class="tw"><table class="stack"><thead><tr><th>Template</th><th>Engineer form</th><th>Client receives</th><th>Live version</th><th>Status</th><th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : ''; }).join('');
   const waiting = rows('job_templates').filter((t) => t.active && pendingV(t)?.status === 'Awaiting review').length;
@@ -75,10 +76,10 @@ export function jobPage(id, sub, ctx) {
   const lv = liveV(t), pv = pendingV(t), all = vers(t.id), src = t.copied_from && byId('job_templates', t.copied_from);
   const btns = `<button class="btn" data-act="lbJobPrev" data-id="${t.id}" data-tab="eng">Preview engineer form</button><button class="btn" data-act="lbJobPrev" data-id="${t.id}" data-tab="doc">Preview client document</button>
     ${CTX.super ? `<button class="btn" data-act="lbJobCopy" data-id="${t.id}">Copy to new template</button>` : ''}
-    ${CTX.super && t.active ? (pv?.status === 'Draft' ? `<a class="btn pri" href="#/templates/job/${t.id}/edit">Open v${pv.version} draft</a>` : pv ? `<button class="btn pri" data-act="lbJobReview" data-id="${pv.id}">Technical review of v${pv.version}</button>` : `<button class="btn pri" data-act="lbJobDraft" data-id="${t.id}">Start version ${(all[0]?.version || 0) + 1}</button>`) : ''}
+    ${CTX.super && t.active ? `${pv?.status === 'Awaiting review' ? `<button class="btn pri" data-act="lbJobReview" data-id="${pv.id}">Technical review of v${pv.version}</button>` : ''}<button class="btn${pv?.status === 'Awaiting review' ? '' : ' pri'}" data-act="lbJobEdit" data-id="${t.id}">${pv?.status === 'Draft' ? `Edit v${pv.version} draft` : pv ? `Edit v${pv.version}` : `Edit (makes version ${(all[0]?.version || 0) + 1})`}</button>` : ''}
     ${pickable(t) ? `<button class="btn${CTX.super ? '' : ' pri'}" data-act="svNew" data-tpl="${t.id}">Start a job</button>` : ''}`;
-  const pend = pv ? `<div class="panel" style="margin-bottom:14px;border-left:4px solid ${pv.status === 'Draft' ? 'var(--line)' : '#ffb68c'}"><div class="sect" style="margin:0"><div><b>Version ${pv.version} ${STAG[pv.status]}</b><p class="hint" style="margin:4px 0 0">${pv.status === 'Draft' ? 'Being edited. Jobs keep using ' + (lv ? 'version ' + lv.version : 'nothing yet: this template is not in the job picker until a version is published') + '.' : `Submitted ${fd(pv.submitted_at)}. ${lv ? 'New jobs use version ' + lv.version + ' until this one is approved.' : 'Not in the job picker until it is approved and published.'}`}${pv.change_note ? '<br>Change: ' + esc(pv.change_note) : ''}${pv.review_note ? `<br><b style="color:var(--vh)">Sent back by the reviewer:</b> ${esc(pv.review_note)}` : ''}</p></div>
-    ${CTX.super ? (pv.status === 'Draft' ? `<a class="btn" href="#/templates/job/${t.id}/edit">Edit draft</a>` : `<button class="btn pri" data-act="lbJobReview" data-id="${pv.id}">Technical review</button>`) : ''}</div></div>` : '';
+  const pend = pv ? `<div class="panel" style="margin-bottom:14px;border-left:4px solid ${pv.status === 'Draft' ? 'var(--line)' : '#ffb68c'}"><div class="sect" style="margin:0"><div><b>Version ${pv.version} ${STAG[pv.status]}</b><p class="hint" style="margin:4px 0 0">${pv.status === 'Draft' ? 'Being edited. Jobs keep using ' + (lv ? 'version ' + lv.version : 'nothing yet: this template is not in the job picker until a version is published') + '.' : `Submitted ${fd(pv.submitted_at)}. ${lv ? 'New jobs use version ' + lv.version + ' until this one is approved.' : 'Not in the job picker until it is approved and published.'}`}${pv.change_note ? '<br>Change: ' + esc(pv.change_note) : ''}${pv.review_note && pv.review_note !== TOOK ? `<br><b style="color:var(--vh)">Sent back by the reviewer:</b> ${esc(pv.review_note)}` : ''}</p></div>
+    ${CTX.super ? `<div class="row">${pv.status === 'Draft' ? '' : `<button class="btn pri" data-act="lbJobReview" data-id="${pv.id}">Technical review</button>`}<button class="btn" data-act="lbJobEdit" data-id="${t.id}">Edit${pv.status === 'Draft' ? ' draft' : ''}</button></div>` : ''}</div></div>` : '';
   const cur = lv || pv, f = formOf(t, cur);
   const left = `<div class="panel" style="margin-top:0"><h3 style="font-size:16px;margin-bottom:8px">${lv ? 'Live version: v' + lv.version : 'Not published yet'}</h3>${kv([['Name in the job picker', esc(cur.name)], ['Engineer form', formSize(f) + (f.fields.length ? ' · ' + f.fields.length + ' details' : '')],
     ['Client document', `${esc(docTitle(t, cur))} (PDF), filed in the Compliance centre as "${esc(docTypeName(t, cur))}"`], ['Next due after', `${cur.months || FORMS[t.service].defMonths} months`], ['Change in this version', esc(cur.change_note || '—')], ...(src ? [['Copied from', `<a href="#/templates/job/${src.id}">${esc(src.name)}</a>`]] : [])])}</div>`;
@@ -120,7 +121,7 @@ function editorPage(t) {
     <span class="row" style="gap:4px;flex-wrap:nowrap">${changed ? `<span class="tag warn">${base.has(g.t) ? 'Changed' : 'New'}</span>` : ''}<button class="btn sm ghost" data-act="lbEdSec" data-i="${i}">Edit</button><button class="btn sm ghost" data-act="lbEdMove" data-i="${i}" data-d="-1" aria-label="Move up"${i ? '' : ' disabled'}>↑</button><button class="btn sm ghost" data-act="lbEdMove" data-i="${i}" data-d="1" aria-label="Move down"${i < J.ed.groups.length - 1 ? '' : ' disabled'}>↓</button><button class="btn sm ghost" data-act="lbEdDel" data-i="${i}" aria-label="Remove section">✕</button></span></div>
     <ol style="margin:6px 0 0;padding-left:20px;font-size:14px">${g.items.map(([k, q]) => `<li><b>${esc(k)}</b> ${esc(q)}</li>`).join('')}</ol></div>`; };
   return `<div class="page"><p class="muted" style="margin:0 0 6px"><a href="#/templates">Template library</a> › <a href="#/templates/job/${t.id}">${esc(t.name)}</a> › v${v.version}</p>
-  <div class="sect"><div><h2>${esc(v.name)} ${STAG.Draft}</h2><p class="hint">Version ${v.version}${v.change_note ? ' · ' + esc(v.change_note) : ''} · last saved ${fd(v.updated_at)}${J.ed.dirty ? ' · <b>unsaved changes</b>' : ''}</p>${v.review_note ? `<p class="hint" style="color:var(--vh)">Sent back by the reviewer: ${esc(v.review_note)}</p>` : ''}</div>
+  <div class="sect"><div><h2>${esc(v.name)} ${STAG.Draft}</h2><p class="hint">Version ${v.version}${v.change_note ? ' · ' + esc(v.change_note) : ''} · last saved ${fd(v.updated_at)}${J.ed.dirty ? ' · <b>unsaved changes</b>' : ''}</p>${v.review_note && v.review_note !== TOOK ? `<p class="hint" style="color:var(--vh)">Sent back by the reviewer: ${esc(v.review_note)}</p>` : ''}</div>
   <div class="row"><button class="btn" data-act="lbJobPrev" data-id="${t.id}" data-v="${v.id}" data-tab="eng">Preview engineer form</button><button class="btn" data-act="lbJobPrev" data-id="${t.id}" data-v="${v.id}" data-tab="doc">Preview client document</button><button class="btn" data-act="lbEdSave">Save draft</button><button class="btn pri" data-act="lbEdSubmit">Submit for technical review</button></div></div>
   <div class="g2" style="align-items:start"><div>
   <div class="panel" style="margin-top:0"><h3 style="font-size:16px;margin-bottom:10px">Details</h3><div class="g2">
@@ -236,6 +237,14 @@ export async function jobClick(a, b) {
   }
   if (a === 'lbJobDraft') { const r = await rpc('jt_new_draft', { p_template: id }); if (!r.error) { J.ed = null; location.hash = `#/templates/job/${id}/edit`; window.__render(); } return true; }
   if (a === 'lbJobReview') { reviewModal(id); return true; }
+  // Edit: open the draft; take a version awaiting review back to draft; or start a new draft from the live version.
+  if (a === 'lbJobEdit') {
+    const t = byId('job_templates', id), pv = pendingV(t), go = () => { J.ed = null; closeModal(); location.hash = `#/templates/job/${id}/edit`; window.__render(); };
+    if (pv?.status === 'Draft') { go(); return true; }
+    if (pv) { if (!(await confirmBox(`Version ${pv.version} is waiting for technical review. Take it back to draft to edit it? You can submit it again when you're done.`, 'Yes, edit it'))) return true;
+      const r = await rpc('jt_review', { p_version: pv.id, p_approve: false, p_note: TOOK }); if (!r.error) go(); return true; }
+    const r = await rpc('jt_new_draft', { p_template: id }); if (!r.error) { toast(`Version ${liveV(t)?.version + 1 || ''} started as a draft. The live version stays in use until it is approved.`); go(); } return true;
+  }
   if (a === 'lbJobRecord') { reviewModal(id, true); return true; }
   if (a === 'lbJobApprove' || a === 'lbJobBack') {
     const ok = a === 'lbJobApprove';

@@ -74,7 +74,7 @@ async function openTpl(pg, name) { await go(pg, 'templates'); if (await pg.locat
 
   // new version: draft, edit a section, submit, send back, resubmit, publish
   await openTpl(sa, 'Fire risk assessment – care home');
-  await sa.click('[data-act=lbJobDraft]'); await sa.waitForURL(/\/edit$/); await sa.waitForSelector('#ed-n');
+  await sa.click('.sect [data-act=lbJobEdit]'); await sa.waitForURL(/\/edit$/); await sa.waitForSelector('#ed-n');
   check('new version opens as a v2 draft', (await text(sa)).includes('Version 2'));
   await sa.click('[data-act=lbEdSec]:has-text("+ Add section")'); await sa.waitForSelector('#sc-t');
   await sa.fill('#sc-t', '4.5 Kitchens and laundries'); await sa.fill('#sc-q', '4.5a | Laundry dryers have lint filters cleaned after every load\n4.5b | Kitchen extract ducts are cleaned at the recommended frequency');
@@ -102,6 +102,13 @@ async function openTpl(pg, name) { await go(pg, 'templates'); if (await pg.locat
   // the job started on v1 keeps v1
   await sa.goto(jobUrl); await sa.waitForTimeout(900);
   check('job started on v1 keeps v1 (no 4.5 section)', !(await text(sa)).includes('4.5 Kitchens'));
+
+  // Edit a version awaiting review: it is taken back to draft and opens in the editor
+  await go(sa, 'templates'); await sa.click('[data-act=lbTab][data-v=jobs]'); await sa.waitForTimeout(300);
+  await sa.click('tr:has-text("Fire extinguisher commissioning") [data-act=lbJobEdit]'); await sa.waitForSelector('#cb-yes'); await sa.click('#cb-yes');
+  await sa.waitForURL(/\/edit$/); await sa.waitForSelector('#ed-n');
+  t = await text(sa); check('Edit on a version awaiting review takes it back to draft', t.includes('Fire extinguisher commissioning') && t.includes('Draft') && !t.includes('Sent back by the reviewer'));
+  await shot(sa, '09-edit-awaiting-review.png');
 
   // copy a template
   await openTpl(sa, 'Fire risk assessment');
