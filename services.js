@@ -173,10 +173,21 @@ const riskOf = (d) => { const l = RISK_L.indexOf(d.rl), s = RISK_S.indexOf(d.rs)
 // ---------- helpers ----------
 // A job started from a job template keeps a copy of the template (data.tpl): its own title, details and question
 // sections are merged into the service's standard form.
+// A section can show only on some visit types: {only: 'Annual'} or {not: 'Monthly'} (matched against the visit type).
+const withWhen = (g) => (g.when || !(g.only || g.not) ? g : { ...g, when: (j) => (g.only ? new RegExp(g.only).test(j.data.visit_type || '') : !new RegExp(g.not).test(j.data.visit_type || '')) });
+export const standardTpl = (svc) => rows('job_templates').find((x) => x.service === svc && x.is_standard && x.active);
+// The whole form a template gives: a standard template (or a "full" job copy) is the complete form; other templates
+// add their details and sections to the service's standard template (or the built-in form if there is none).
+export function resolveTpl(t) {
+  if (!t || t.is_standard || t.full || t.replace_groups) return t;
+  const std = standardTpl(t.service); if (!std) return t;
+  return { ...t, fields: (std.fields || []).concat(t.fields || []), groups: (std.groups || []).concat(t.groups || []), full: true };
+}
 export function mergeForm(base, t) {
   if (!t) return base;
-  return { ...base, title: t.title || base.title, stdLong: t.std_long || base.stdLong, tplName: t.name,
-    fields: base.fields.concat(t.fields || []), groups: t.replace_groups ? (t.groups || []) : base.groups.concat(t.groups || []) };
+  const whole = t.is_standard || t.full;
+  return { ...base, title: t.title || base.title, stdLong: t.std_long || base.stdLong, tplName: t.is_standard ? null : t.name,
+    fields: whole ? (t.fields || []) : base.fields.concat(t.fields || []), groups: (whole || t.replace_groups ? (t.groups || []) : base.groups.concat(t.groups || [])).map(withWhen) };
 }
 const MERGED = new Map();
 const F = (j) => { const t = j.data && j.data.tpl; if (!t) return FORMS[j.type]; const k = `${j.id}:${t.id}:${t.version}`; if (!MERGED.has(k)) MERGED.set(k, mergeForm(FORMS[j.type], t)); return MERGED.get(k); };
@@ -409,7 +420,7 @@ function newModal(sid, t, tid) {
   if (!cid) return toast('Onboard a client first', true);
   const tp = tid && byId('job_templates', tid); if (tp) t = tp.service;
   const siteOpts = (c) => rows('sites').filter((s) => s.client_id === c).sort((a, b) => a.name.localeCompare(b.name)).map((s) => `<option value="${s.id}"${s.id === sid ? ' selected' : ''}>${esc(s.name)}</option>`).join('');
-  const tplOpts = (svc) => `<option value="">Standard ${esc(FORMS[svc].name.toLowerCase())}</option>${jobTemplates(svc).map((x) => `<option value="${x.id}"${x.id === tid ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}`;
+  const tplOpts = (svc) => { const std = standardTpl(svc); return `${std ? '' : `<option value="">Standard ${esc(FORMS[svc].name.toLowerCase())}</option>`}${jobTemplates(svc).sort((a, b) => b.is_standard - a.is_standard).map((x) => `<option value="${x.id}"${x.id === tid || (!tid && x.is_standard) ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}`; };
   const first = t || Object.keys(FORMS)[0];
   openModal(`<h3>New service job</h3><div class="g2"><label class="full">Service<select id="svn-t">${Object.entries(FORMS).map(([k, f]) => `<option value="${k}"${k === first ? ' selected' : ''}>${esc(f.name)} — ${esc(f.std)}</option>`).join('')}</select></label>
   <label class="full">Job template<select id="svn-tp">${tplOpts(first)}</select></label>
@@ -420,7 +431,7 @@ function newModal(sid, t, tid) {
   $('#svn-t').onchange = (e) => { $('#svn-tp').innerHTML = tplOpts(e.target.value); };
 }
 // The copy of a template kept on a job.
-const tplSnap = (x) => (x ? { id: x.id, code: x.code, name: x.name, version: x.version, title: x.title, std_long: x.std_long, fields: x.fields || [], groups: x.groups || [], replace_groups: !!x.replace_groups } : null);
+const tplSnap = (x0) => { const x = resolveTpl(x0); return x ? { id: x.id, code: x.code, name: x.name, version: x.version, title: x.title, std_long: x.std_long, fields: x.fields || [], groups: x.groups || [], replace_groups: !!x.replace_groups, is_standard: !!x.is_standard, full: !!x.full } : null; };
 
 function certifyModal(j) {
   const m = missing(j), f = F(j);

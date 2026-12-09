@@ -51,7 +51,7 @@ async function pdf(pg, file) {
   await sa.screenshot({ path: OUT + '05-commissioning-job.png' });
   await pdf(sa, 'commissioning-draft.pdf');
   // monthly check
-  await startJob(sa, 'Standard monthly fire safety check', 'GDK Exeter');
+  await startJob(sa, 'Monthly fire safety check (standard)', 'GDK Exeter');
   const mt = await sa.locator('.page').innerText();
   check('monthly check job has its sections', mt.includes('Emergency lighting') && mt.includes('Fire doors') && mt.includes('Escape routes and exits'));
   await sa.screenshot({ path: OUT + '06-monthly-check-job.png' });
@@ -72,6 +72,20 @@ async function pdf(pg, file) {
   // compliance centre: no monthly-check gap shown
   await go(sa, 'compliance/00000000-0000-0000-0000-0000000000b2');
   check('monthly check not shown as missing at sites without one', !(await sa.locator('.page').innerText()).includes('Monthly fire safety check'));
+  // standard templates are editable and used by new jobs and by templates built on them
+  await go(sa, 'templates'); await sa.click('[data-act=lbTab][data-v=jobs]'); await sa.waitForTimeout(300); await sa.click('tr:has-text("Fire risk assessment (standard)") td[data-l=Template]'); await sa.waitForSelector('#jt-g');
+  check('standard FRA has all 18 sections in the editor', ((await sa.inputValue('#jt-g')).match(/^## /gm) || []).length === 18);
+  await sa.fill('#jt-g', (await sa.inputValue('#jt-g')).replace('## 1.2 Smoking\n', '## 1.2 Smoking\n1.2b | E-cigarettes and vapes are charged safely\n'));
+  await sa.screenshot({ path: OUT + '09-edit-standard.png' });
+  await sa.click('[data-act=lbJobSave]'); await sa.waitForTimeout(700);
+  await startJob(sa, 'Fire risk assessment (standard)', 'GDK Exeter');
+  check('new standard FRA job has the added question', (await sa.locator('.page').innerText()).includes('E-cigarettes and vapes are charged safely'));
+  await startJob(sa, 'Fire risk assessment – care home', 'GDK Exeter');
+  const ch2 = await sa.locator('.page').innerText();
+  check('care home template builds on the edited standard', ch2.includes('E-cigarettes and vapes') && ch2.includes('4.3 Fire doors and compartmentation'));
+  await go(sa, 'templates'); await sa.click('tr:has-text("Fire alarm inspection and servicing (standard)") [data-act=lbJobView]'); await sa.waitForSelector('#modal.on');
+  check('fire alarm 12-month tasks shown as annual only', (await sa.locator('#modal').innerText()).includes('only on Annual visits'));
+  await sa.click('#modal [data-act=close]');
   // org admin: only shop templates
   const co = await login(b, 'owner@zkgroup.test'); await go(co, 'templates'); await co.waitForSelector('.lbtiles');
   check('org admin sees no job templates tab', !(await co.locator('[data-act=lbTab]').count()));
