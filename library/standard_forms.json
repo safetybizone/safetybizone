@@ -1,0 +1,960 @@
+{
+ "fra": {
+  "name": "Fire risk assessment",
+  "months": 12,
+  "fields": [
+   {
+    "k": "rp",
+    "l": "Responsible person"
+   },
+   {
+    "k": "managed",
+    "l": "Fire safety day to day is managed by"
+   },
+   {
+    "k": "prev",
+    "l": "Previous assessment (date / reference)"
+   },
+   {
+    "k": "use",
+    "l": "Occupancy type",
+    "o": [
+     "Restaurant / takeaway",
+     "Pub / bar",
+     "Shop",
+     "Office",
+     "Hotel / guest house",
+     "Care home",
+     "Warehouse / industrial",
+     "School / nursery",
+     "Other"
+    ]
+   },
+   {
+    "k": "general",
+    "l": "General description of the premises",
+    "t": "area"
+   },
+   {
+    "k": "construction",
+    "l": "Construction",
+    "t": "area"
+   },
+   {
+    "k": "compart",
+    "l": "Compartmentation",
+    "t": "area"
+   },
+   {
+    "k": "escape",
+    "l": "Means of escape",
+    "t": "area"
+   },
+   {
+    "k": "floors",
+    "l": "Floors at or above ground"
+   },
+   {
+    "k": "basement",
+    "l": "Floors below ground"
+   },
+   {
+    "k": "stairs",
+    "l": "Number of stairways"
+   },
+   {
+    "k": "exits",
+    "l": "Number of final exits"
+   },
+   {
+    "k": "lifts",
+    "l": "Lifts present",
+    "o": [
+     "No",
+     "Yes"
+    ]
+   },
+   {
+    "k": "footprint",
+    "l": "Approximate footprint (m2)"
+   },
+   {
+    "k": "staff",
+    "l": "Maximum employees at any one time"
+   },
+   {
+    "k": "others",
+    "l": "Maximum other occupants at any one time"
+   },
+   {
+    "k": "sleeping",
+    "l": "Sleeping occupants",
+    "o": [
+     "No",
+     "Yes"
+    ]
+   },
+   {
+    "k": "disabled",
+    "l": "Disabled employees or occupants",
+    "o": [
+     "No",
+     "Yes"
+    ]
+   },
+   {
+    "k": "lone",
+    "l": "Lone workers or people in remote areas",
+    "o": [
+     "No",
+     "Yes"
+    ]
+   },
+   {
+    "k": "young",
+    "l": "Young persons employed",
+    "o": [
+     "No",
+     "Yes"
+    ]
+   },
+   {
+    "k": "alarm",
+    "l": "Fire alarm and detection in place"
+   },
+   {
+    "k": "el",
+    "l": "Emergency lighting in place"
+   },
+   {
+    "k": "ext",
+    "l": "Types of portable extinguishers"
+   },
+   {
+    "k": "fixed",
+    "l": "Sprinklers or other fixed systems"
+   },
+   {
+    "k": "policy",
+    "l": "Evacuation policy",
+    "o": [
+     "Simultaneous evacuation",
+     "Phased evacuation",
+     "Stay put",
+     "Progressive horizontal evacuation"
+    ]
+   },
+   {
+    "k": "loss",
+    "l": "Recent fires or false alarms",
+    "t": "area"
+   },
+   {
+    "k": "security",
+    "l": "Security measures",
+    "t": "area"
+   },
+   {
+    "k": "authority",
+    "l": "Enforcing authority (fire and rescue service)"
+   }
+  ],
+  "groups": [
+   {
+    "t": "1.1 Electrical sources of ignition",
+    "items": [
+     [
+      "1.1a",
+      "The fixed electrical installation has been inspected and tested at suitable intervals (EICR)"
+     ],
+     [
+      "1.1b",
+      "Portable electrical equipment is controlled and tested"
+     ],
+     [
+      "1.1c",
+      "Trailing leads and adaptors are kept to a minimum"
+     ],
+     [
+      "1.1d",
+      "Electric vehicle charge points are suitably sited (where present)"
+     ],
+     [
+      "1.1e",
+      "Charging and storage of e-bikes and e-scooters is controlled"
+     ]
+    ]
+   },
+   {
+    "t": "1.2 Smoking",
+    "items": [
+     [
+      "1.2a",
+      "Reasonable measures are taken to prevent fires from smoking, with no-smoking signs displayed"
+     ]
+    ]
+   },
+   {
+    "t": "1.3 Arson",
+    "items": [
+     [
+      "1.3a",
+      "Basic security against arson by outsiders is reasonable"
+     ],
+     [
+      "1.3b",
+      "There is no unnecessary fire load close to the building (bins, pallets, waste)"
+     ]
+    ]
+   },
+   {
+    "t": "1.4 Portable heaters and heating installations",
+    "items": [
+     [
+      "1.4a",
+      "The use of portable heaters is controlled"
+     ],
+     [
+      "1.4b",
+      "Fixed heating and ventilation installations are maintained"
+     ]
+    ]
+   },
+   {
+    "t": "1.5 Cooking",
+    "items": [
+     [
+      "1.5a",
+      "Reasonable measures are taken to prevent fires from cooking (thermostats and cut-outs on fryers)"
+     ],
+     [
+      "1.5b",
+      "Cooker hood filters are cleaned or changed and extract ductwork is professionally cleaned regularly"
+     ]
+    ]
+   },
+   {
+    "t": "1.6 Lightning",
+    "items": [
+     [
+      "1.6a",
+      "Lightning protection is provided where the building needs it"
+     ]
+    ]
+   },
+   {
+    "t": "1.7 Housekeeping",
+    "items": [
+     [
+      "1.7a",
+      "The overall standard of housekeeping is adequate"
+     ],
+     [
+      "1.7b",
+      "Combustible materials are kept apart from ignition sources"
+     ],
+     [
+      "1.7c",
+      "Combustible materials and waste are not allowed to build up or be stored unsuitably"
+     ]
+    ]
+   },
+   {
+    "t": "1.8 Contractors and building works",
+    "items": [
+     [
+      "1.8a",
+      "Fire safety conditions are placed on outside contractors"
+     ],
+     [
+      "1.8b",
+      "A permit-to-work system is used for hot work"
+     ],
+     [
+      "1.8c",
+      "In-house maintenance staff take suitable precautions"
+     ]
+    ]
+   },
+   {
+    "t": "1.9 Dangerous substances",
+    "items": [
+     [
+      "1.9a",
+      "Precautions are adequate for any dangerous substances"
+     ],
+     [
+      "1.9b",
+      "Flammable liquids, gases and oxidising agents are stored with adequate ventilation and in minimum quantities"
+     ],
+     [
+      "1.9c",
+      "Furniture and furnishings meet the relevant fire standards"
+     ]
+    ]
+   },
+   {
+    "t": "2.11 Means of escape",
+    "items": [
+     [
+      "2.11a",
+      "There are enough escape routes for the maximum number of people"
+     ],
+     [
+      "2.11b",
+      "Stairs and exits are wide enough for the number of people"
+     ],
+     [
+      "2.11c",
+      "Travel distances are reasonable"
+     ],
+     [
+      "2.11d",
+      "Fire exits open in the direction of escape where necessary"
+     ],
+     [
+      "2.11e",
+      "Escape routes are suitably protected"
+     ],
+     [
+      "2.11f",
+      "There are reasonable arrangements for disabled and vulnerable people to escape"
+     ],
+     [
+      "2.11g",
+      "Fire doors are in sound condition and self-closing where needed"
+     ],
+     [
+      "2.11h",
+      "All escape routes are clear of obstructions"
+     ],
+     [
+      "2.11i",
+      "All fire exits open easily and immediately"
+     ]
+    ]
+   },
+   {
+    "t": "2.12 Limiting fire spread",
+    "items": [
+     [
+      "2.12a",
+      "Compartmentation is of a reasonable standard"
+     ],
+     [
+      "2.12b",
+      "Internal and external linings do not promote fire spread"
+     ],
+     [
+      "2.12c",
+      "Fire separation within any roof space is reasonable"
+     ]
+    ]
+   },
+   {
+    "t": "2.13 Emergency escape lighting",
+    "items": [
+     [
+      "2.13a",
+      "A reasonable standard of emergency escape lighting is provided"
+     ]
+    ]
+   },
+   {
+    "t": "2.14 Fire safety signs and notices",
+    "items": [
+     [
+      "2.14a",
+      "A reasonable standard of fire safety signs and notices is provided"
+     ]
+    ]
+   },
+   {
+    "t": "2.15 Means of giving warning",
+    "items": [
+     [
+      "2.15a",
+      "A suitable fire detection and alarm system is provided"
+     ],
+     [
+      "2.15b",
+      "Alarm signals are sent to a monitoring centre where this is needed"
+     ],
+     [
+      "2.15c",
+      "The alarm panel is accessible, free of faults, with a zone plan displayed"
+     ]
+    ]
+   },
+   {
+    "t": "2.16 Firefighting equipment",
+    "items": [
+     [
+      "2.16a",
+      "Reasonable provision of portable extinguishers and fire blankets (including wet chemical by fryers)"
+     ]
+    ]
+   },
+   {
+    "t": "3.20 Procedures and arrangements",
+    "items": [
+     [
+      "3.20a",
+      "Suitable records of the fire safety arrangements are kept"
+     ],
+     [
+      "3.20b",
+      "There are arrangements to check the premises have been evacuated"
+     ],
+     [
+      "3.20c",
+      "Personal emergency evacuation plans (PEEPs) are in place where needed"
+     ],
+     [
+      "3.20d",
+      "People are nominated to use firefighting equipment"
+     ],
+     [
+      "3.20e",
+      "People are nominated to help evacuate, including disabled people"
+     ],
+     [
+      "3.20f",
+      "In shared buildings, the duty holders co-operate on fire safety"
+     ],
+     [
+      "3.20g",
+      "Routine in-house checks of fire precautions are carried out"
+     ]
+    ]
+   },
+   {
+    "t": "3.21 Training and drills",
+    "items": [
+     [
+      "3.21a",
+      "All staff receive adequate fire safety instruction and training"
+     ],
+     [
+      "3.21b",
+      "Fire drills are carried out at suitable intervals and recorded"
+     ],
+     [
+      "3.21c",
+      "Contractors working on site are told about fire risks and procedures"
+     ]
+    ]
+   },
+   {
+    "t": "3.22 Testing and maintenance",
+    "items": [
+     [
+      "3.22a",
+      "The fire alarm is tested weekly and serviced periodically"
+     ],
+     [
+      "3.22b",
+      "Emergency lighting is tested monthly and annually"
+     ],
+     [
+      "3.22c",
+      "Final exit doors and security fastenings are checked routinely"
+     ],
+     [
+      "3.22d",
+      "Fire extinguishers are serviced annually"
+     ]
+    ]
+   }
+  ]
+ },
+ "fa": {
+  "name": "Fire alarm inspection and servicing",
+  "months": 6,
+  "fields": [
+   {
+    "k": "category",
+    "l": "System category",
+    "o": [
+     "L1",
+     "L2",
+     "L3",
+     "L4",
+     "L5",
+     "M",
+     "P1",
+     "P2",
+     "Not known"
+    ]
+   },
+   {
+    "k": "panel",
+    "l": "Control panel (make and model)"
+   },
+   {
+    "k": "zones",
+    "l": "Number of zones"
+   },
+   {
+    "k": "detectors",
+    "l": "Number of automatic detectors"
+   },
+   {
+    "k": "arc",
+    "l": "Connected to an alarm receiving centre",
+    "o": [
+     "No",
+     "Yes"
+    ]
+   },
+   {
+    "k": "desc",
+    "l": "Description and extent of the system",
+    "t": "area"
+   },
+   {
+    "k": "limits",
+    "l": "Agreed limitations of this visit",
+    "t": "area"
+   }
+  ],
+  "groups": [
+   {
+    "t": "Every service visit",
+    "items": [
+     [
+      "1",
+      "Logbook checked; recorded faults have been dealt with"
+     ],
+     [
+      "2",
+      "False alarm records reviewed and suitable action taken"
+     ],
+     [
+      "3",
+      "Manual call points are unobstructed, visible and present at every exit"
+     ],
+     [
+      "4",
+      "Detectors are unobstructed: no new partitions, storage or fittings too close"
+     ],
+     [
+      "5",
+      "No change in use or layout that makes the detection unsuitable"
+     ],
+     [
+      "6",
+      "Battery charge voltage is within the manufacturer's range"
+     ],
+     [
+      "7",
+      "Batteries load-tested with the mains disconnected and in good condition"
+     ],
+     [
+      "8",
+      "Panel fire functions tested by operating a device on every zone"
+     ],
+     [
+      "9",
+      "Sounders and visual alarm devices operate and are not obstructed"
+     ],
+     [
+      "10",
+      "Panel controls and indicators operate correctly"
+     ],
+     [
+      "11",
+      "Fault warnings tested (simulated where practicable)"
+     ],
+     [
+      "12",
+      "Signals to the alarm receiving centre tested on every path (where connected)"
+     ],
+     [
+      "13",
+      "Ancillary functions (door releases, plant shutdown) operate correctly"
+     ],
+     [
+      "14",
+      "Radio devices serviced and signal strengths adequate (where fitted)"
+     ],
+     [
+      "15",
+      "Accessible cable fixings are secure and undamaged"
+     ],
+     [
+      "16",
+      "Cause and effect confirmed by operating at least one input"
+     ],
+     [
+      "17",
+      "Further checks recommended by the manufacturer carried out"
+     ],
+     [
+      "18",
+      "Defects reported to the responsible person and logbook completed"
+     ]
+    ]
+   },
+   {
+    "t": "12-month tasks",
+    "items": [
+     [
+      "19",
+      "Every manual call point tested"
+     ],
+     [
+      "20",
+      "Every automatic detector functionally tested with a suitable test stimulus"
+     ],
+     [
+      "21",
+      "Detectors examined for damage, paint or contamination"
+     ],
+     [
+      "22",
+      "Analogue values within the manufacturer's range (where available)"
+     ],
+     [
+      "23",
+      "Standby battery capacity still suitable"
+     ],
+     [
+      "24",
+      "Zone plan displayed at the panel and matching the panel's zone indication"
+     ],
+     [
+      "25",
+      "The system category is still appropriate for the premises"
+     ]
+    ],
+    "only": "Annual"
+   }
+  ]
+ },
+ "el": {
+  "name": "Emergency lighting inspection and testing",
+  "months": 12,
+  "fields": [
+   {
+    "k": "arr",
+    "l": "System type",
+    "o": [
+     "Self-contained luminaires",
+     "Central battery",
+     "Self-contained and central battery",
+     "Standby generator"
+    ]
+   },
+   {
+    "k": "purpose",
+    "l": "Purpose",
+    "o": [
+     "Emergency escape lighting",
+     "Escape and standby lighting",
+     "Escape and high-risk task lighting"
+    ]
+   },
+   {
+    "k": "duration",
+    "l": "Rated duration",
+    "o": [
+     "3 hours",
+     "1 hour",
+     "Other"
+    ]
+   },
+   {
+    "k": "ats",
+    "l": "Automatic test system fitted",
+    "o": [
+     "No",
+     "Yes"
+    ]
+   },
+   {
+    "k": "desc",
+    "l": "Description and extent of the installation",
+    "t": "area"
+   },
+   {
+    "k": "eicr",
+    "l": "Most recent EICR (reference and date)"
+   }
+  ],
+  "groups": [
+   {
+    "t": "Functional test",
+    "items": [
+     [
+      "1",
+      "Every luminaire and illuminated sign switched to emergency mode by simulating a mains failure"
+     ],
+     [
+      "2",
+      "All luminaires and signs present, clean and working"
+     ],
+     [
+      "3",
+      "Mains restored and charging indicators checked afterwards"
+     ],
+     [
+      "4",
+      "Automatic test or central battery indicators checked (where fitted)"
+     ],
+     [
+      "5",
+      "Results recorded in the logbook"
+     ]
+    ]
+   },
+   {
+    "t": "Annual full-duration test",
+    "items": [
+     [
+      "6",
+      "Every luminaire tested for its full rated duration"
+     ],
+     [
+      "7",
+      "Luminaires and signs inspected for position, damage and dirt"
+     ],
+     [
+      "8",
+      "Indicators checked after the full-duration test"
+     ],
+     [
+      "9",
+      "Safety signs clearly visible and not obstructed"
+     ],
+     [
+      "10",
+      "Tested at a low-risk time, or alternate luminaires tested, so cover is kept while batteries recharge"
+     ]
+    ],
+    "not": "Monthly"
+   },
+   {
+    "t": "Five-yearly verification",
+    "items": [
+     [
+      "11",
+      "Light levels verified against the original design (photometric check)"
+     ]
+    ],
+    "only": "Five"
+   }
+  ]
+ },
+ "ext": {
+  "name": "Fire extinguisher service",
+  "months": 12,
+  "fields": [
+   {
+    "k": "notes",
+    "l": "Notes about the premises",
+    "t": "area"
+   }
+  ],
+  "groups": [
+   {
+    "t": "Provision and siting",
+    "items": [
+     [
+      "1",
+      "Extinguishers suit the fire risks (e.g. wet chemical by fryers, CO2 for electrical)"
+     ],
+     [
+      "2",
+      "Mounted on brackets or stands, at a suitable height, near exits and hazards"
+     ],
+     [
+      "3",
+      "Each extinguisher has an identification sign"
+     ],
+     [
+      "4",
+      "Access to every extinguisher is clear"
+     ],
+     [
+      "5",
+      "Safety pins, tamper seals and gauges are in order"
+     ],
+     [
+      "6",
+      "Fire blankets are provided where needed and in good condition"
+     ],
+     [
+      "7",
+      "Staff carry out monthly visual checks"
+     ]
+    ]
+   }
+  ]
+ },
+ "pat": {
+  "name": "Portable appliance inspection and testing",
+  "months": 12,
+  "fields": [
+   {
+    "k": "instr",
+    "l": "Test instrument (make and model)"
+   },
+   {
+    "k": "serial",
+    "l": "Instrument serial number"
+   },
+   {
+    "k": "cal",
+    "l": "Instrument calibration date",
+    "t": "date"
+   }
+  ],
+  "groups": [
+   {
+    "t": "General",
+    "items": [
+     [
+      "1",
+      "An equipment register is kept and up to date"
+     ],
+     [
+      "2",
+      "All equipment found in use was included"
+     ],
+     [
+      "3",
+      "Failed items labelled and taken out of use"
+     ],
+     [
+      "4",
+      "Passed items labelled with the next test date"
+     ]
+    ]
+   }
+  ]
+ },
+ "mfc": {
+  "name": "Monthly fire safety check",
+  "months": 1,
+  "fields": [
+   {
+    "k": "contact",
+    "l": "Person seen on site"
+   },
+   {
+    "k": "notes",
+    "l": "Notes about the premises",
+    "t": "area"
+   }
+  ],
+  "groups": [
+   {
+    "t": "Fire alarm",
+    "items": [
+     [
+      "1",
+      "Logbook shows the weekly alarm tests since the last visit"
+     ],
+     [
+      "2",
+      "A manual call point was tested on this visit and the alarm sounded in all areas"
+     ],
+     [
+      "3",
+      "The panel shows normal with no faults or disablements"
+     ],
+     [
+      "4",
+      "Detectors and call points are unobstructed and undamaged"
+     ]
+    ]
+   },
+   {
+    "t": "Emergency lighting",
+    "items": [
+     [
+      "5",
+      "Monthly functional test: every luminaire and sign lit when the supply was interrupted"
+     ],
+     [
+      "6",
+      "Charging indicators lit after the test"
+     ],
+     [
+      "7",
+      "Exit signs present and visible"
+     ]
+    ]
+   },
+   {
+    "t": "Extinguishers and fire blankets",
+    "items": [
+     [
+      "8",
+      "All extinguishers and blankets in place, visible and accessible"
+     ],
+     [
+      "9",
+      "Pins, seals and gauges in order; no damage or discharge"
+     ],
+     [
+      "10",
+      "Annual service in date"
+     ]
+    ]
+   },
+   {
+    "t": "Fire doors",
+    "items": [
+     [
+      "11",
+      "Fire doors close fully and latch on their own"
+     ],
+     [
+      "12",
+      "No fire doors wedged open; hold-open devices release on alarm"
+     ],
+     [
+      "13",
+      "Seals, glazing, hinges and signs undamaged"
+     ]
+    ]
+   },
+   {
+    "t": "Escape routes and exits",
+    "items": [
+     [
+      "14",
+      "Escape routes clear and free of combustible storage"
+     ],
+     [
+      "15",
+      "Final exits open easily without a key"
+     ],
+     [
+      "16",
+      "Assembly point and route to it clear"
+     ]
+    ]
+   },
+   {
+    "t": "Housekeeping and records",
+    "items": [
+     [
+      "17",
+      "Waste and combustibles kept away from ignition sources and the building"
+     ],
+     [
+      "18",
+      "Fire safety logbook, drills and training records kept up to date"
+     ],
+     [
+      "19",
+      "Actions from the fire risk assessment are being completed"
+     ]
+    ]
+   }
+  ]
+ }
+}

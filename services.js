@@ -142,6 +142,22 @@ export const FORMS = {
       { k: 'vis', l: 'Visual', o: o('Pass', 'Fail'), w: 80 }, { k: 'earth', l: 'Earth', o: o('Pass', 'Fail', 'Not tested', 'N/A'), w: 96 }, { k: 'ins', l: 'Insulation', o: o('Pass', 'Fail', 'Not tested'), w: 96 }, { k: 'res', l: 'Result', calc: true }],
       fail: (r) => r.res === 'Fail', label: (r) => `${r.desc || 'Equipment'} failed the PAT ${r.vis === 'Fail' ? 'visual inspection' : 'test'} – take out of use and repair or replace` },
   },
+  mfc: {
+    subject: 'fire safety provisions', name: 'Monthly fire safety check', title: 'Monthly Fire Safety Check Report', short: 'Monthly fire check', color: '#6B3FA0', doc: /monthly fire safety/i,
+    std: 'Monthly routine checks', stdLong: 'the routine user checks recommended in BS 5839-1 (fire alarm), BS 5266-1 (emergency lighting) and BS 5306-3 (extinguishers), supporting the Regulatory Reform (Fire Safety) Order 2005',
+    ans: PFN, bad: 'Fail', months: [1], defMonths: 1,
+    visitTypes: ['Monthly visit', 'Call-out'],
+    fields: [{ k: 'contact', l: 'Person seen on site' }, { k: 'notes', l: 'Notes about the premises', t: 'area' }],
+    groups: [
+      { t: 'Fire alarm', items: [['1', 'Logbook shows the weekly alarm tests since the last visit'], ['2', 'A manual call point was tested on this visit and the alarm sounded in all areas'], ['3', 'The panel shows normal with no faults or disablements'], ['4', 'Detectors and call points are unobstructed and undamaged']] },
+      { t: 'Emergency lighting', items: [['5', 'Monthly functional test: every luminaire and sign lit when the supply was interrupted'], ['6', 'Charging indicators lit after the test'], ['7', 'Exit signs present and visible']] },
+      { t: 'Extinguishers and fire blankets', items: [['8', 'All extinguishers and blankets in place, visible and accessible'], ['9', 'Pins, seals and gauges in order; no damage or discharge'], ['10', 'Annual service in date']] },
+      { t: 'Fire doors', items: [['11', 'Fire doors close fully and latch on their own'], ['12', 'No fire doors wedged open; hold-open devices release on alarm'], ['13', 'Seals, glazing, hinges and signs undamaged']] },
+      { t: 'Escape routes and exits', items: [['14', 'Escape routes clear and free of combustible storage'], ['15', 'Final exits open easily without a key'], ['16', 'Assembly point and route to it clear']] },
+      { t: 'Housekeeping and records', items: [['17', 'Waste and combustibles kept away from ignition sources and the building'], ['18', 'Fire safety logbook, drills and training records kept up to date'], ['19', 'Actions from the fire risk assessment are being completed']] },
+    ],
+    readings: [{ k: 'cp', l: 'Call point tested (number and location)' }],
+  },
 };
 // Risk rating for each fire risk assessment action (our wording of the usual four levels).
 export const RATE = {
@@ -155,7 +171,26 @@ const RISK_M = [['Trivial', 'Tolerable', 'Moderate'], ['Tolerable', 'Moderate', 
 const riskOf = (d) => { const l = RISK_L.indexOf(d.rl), s = RISK_S.indexOf(d.rs); return l < 0 || s < 0 ? '' : RISK_M[l][s]; };
 
 // ---------- helpers ----------
-const F = (j) => FORMS[j.type];
+// A job started from a job template keeps a copy of the template (data.tpl): its own title, details and question
+// sections are merged into the service's standard form.
+// A section can show only on some visit types: {only: 'Annual'} or {not: 'Monthly'} (matched against the visit type).
+const withWhen = (g) => (g.when || !(g.only || g.not) ? g : { ...g, when: (j) => (g.only ? new RegExp(g.only).test(j.data.visit_type || '') : !new RegExp(g.not).test(j.data.visit_type || '')) });
+export const standardTpl = (svc) => rows('job_templates').find((x) => x.service === svc && x.is_standard && x.active);
+// The whole form a template gives: a standard template (or a "full" job copy) is the complete form; other templates
+// add their details and sections to the service's standard template (or the built-in form if there is none).
+export function resolveTpl(t) {
+  if (!t || t.is_standard || t.full || t.replace_groups) return t;
+  const std = standardTpl(t.service); if (!std) return t;
+  return { ...t, fields: (std.fields || []).concat(t.fields || []), groups: (std.groups || []).concat(t.groups || []), full: true };
+}
+export function mergeForm(base, t) {
+  if (!t) return base;
+  const whole = t.is_standard || t.full || t.replace_groups; // a complete form: its own details and sections only
+  return { ...base, title: t.title || base.title, stdLong: t.std_long || base.stdLong, tplName: t.is_standard ? null : t.name, docName: t.doc_type || null,
+    fields: whole ? (t.fields || []) : base.fields.concat(t.fields || []), groups: (whole || t.replace_groups ? (t.groups || []) : base.groups.concat(t.groups || [])).map(withWhen) };
+}
+const MERGED = new Map();
+const F = (j) => { const t = j.data && j.data.tpl; if (!t) return FORMS[j.type]; const k = `${j.id}:${t.id}:${t.version}`; if (!MERGED.has(k)) MERGED.set(k, mergeForm(FORMS[j.type], t)); return MERGED.get(k); };
 const cName = (id) => byId('clients', id)?.name || '';
 const site = (j) => byId('sites', j.site_id) || {};
 const groupsOf = (j) => F(j).groups.filter((g) => !g.when || g.when(j));
@@ -202,8 +237,8 @@ export function svList(clientFilter) {
   const list = rows('service_jobs').filter((j) => (!clientFilter || j.client_id === clientFilter) && (!q || [j.cert_no, F(j).short, cName(j.client_id), site(j).name].join(' ').toLowerCase().includes(q)))
     .sort((a, b) => (a.status === 'Draft' ? 0 : 1) - (b.status === 'Draft' ? 0 : 1) || (b.visit_date || '').localeCompare(a.visit_date || ''));
   const soon = addDays(today(), 60), due = rows('service_jobs').filter((j) => j.status === 'Issued' && j.next_due && j.next_due <= soon && !rows('service_jobs').some((x) => x.site_id === j.site_id && x.type === j.type && x.visit_date > j.visit_date));
-  return `<div class="page"><div class="sect"><div><h2>Service jobs</h2><p class="hint">Fire risk assessments, fire alarm, emergency lighting, extinguisher and PAT certificates. Issuing a certificate files it in the site's Compliance centre and raises an action for every defect.</p></div><button class="btn pri" data-act="svNew">+ New service job</button></div>
-  ${due.length ? `<div class="panel" style="margin-bottom:16px"><h3 style="font-size:16px;margin-bottom:8px">Due in the next 60 days — rebook</h3>${due.sort((a, b) => a.next_due.localeCompare(b.next_due)).map((j) => `<div class="li">${tag(j)}<span style="flex:1"><b>${esc(site(j).name)}</b> · ${esc(cName(j.client_id))}<br><span class="muted">${j.next_due < today() ? 'Was due' : 'Due'} ${fd(j.next_due)} · last certificate ${esc(j.cert_no)}</span></span><button class="btn sm" data-act="svNew" data-s="${j.site_id}" data-t="${j.type}">Start next visit</button></div>`).join('')}</div>` : ''}
+  return `<div class="page"><div class="sect"><div><h2>Service jobs</h2><p class="hint">Fire risk assessments, fire alarm, emergency lighting, extinguisher, PAT and monthly fire safety check certificates. Start from a job template in the Template library. Issuing a certificate files it in the site's Compliance centre and raises an action for every defect.</p></div><button class="btn pri" data-act="svNew">+ New service job</button></div>
+  ${due.length ? `<div class="panel" style="margin-bottom:16px"><h3 style="font-size:16px;margin-bottom:8px">Due in the next 60 days — rebook</h3>${due.sort((a, b) => a.next_due.localeCompare(b.next_due)).map((j) => `<div class="li">${tag(j)}<span style="flex:1"><b>${esc(site(j).name)}</b> · ${esc(cName(j.client_id))}<br><span class="muted">${j.next_due < today() ? 'Was due' : 'Due'} ${fd(j.next_due)} · last certificate ${esc(j.cert_no)}</span></span><button class="btn sm" data-act="svNew" data-s="${j.site_id}" data-t="${j.type}"${j.data?.tpl?.id ? ` data-tpl="${j.data.tpl.id}"` : ''}>Start next visit</button></div>`).join('')}</div>` : ''}
   <div class="row" style="margin-bottom:10px"><input id="sv-q" type="search" data-ui="svq" value="${esc(S.f)}" placeholder="Search by certificate, site or client…" style="max-width:340px"></div>
   ${list.length ? `<div class="tw"><table class="stack"><thead><tr><th>Service</th><th>Certificate</th><th>Client · site</th><th>Visit</th><th>Outcome</th><th>Next due</th><th>Status</th></tr></thead><tbody>${list.map((j) => `<tr class="click" data-go="service/${j.id}"><td data-l="Service">${tag(j)}</td><td data-l="Certificate"><b>${esc(j.cert_no)}</b></td><td data-l="Client · site">${esc(cName(j.client_id))}<br><span class="muted">${esc(site(j).name)}</span></td><td data-l="Visit">${fd(j.visit_date)}</td><td data-l="Outcome">${j.outcome ? `<span class="tag ${j.outcome === 'Satisfactory' ? 'ok' : 'bad'}">${j.outcome}</span>` : '—'}</td><td data-l="Next due">${j.status === 'Issued' ? fd(j.next_due) : '—'}</td><td data-l="Status">${statusTag(j)}</td></tr>`).join('')}</tbody></table></div>`
     : `<div class="empty"><h3>No service jobs yet</h3><p class="muted">Start one for any client site.</p><button class="btn pri" data-act="svNew">+ New service job</button></div>`}</div>`;
@@ -277,7 +312,7 @@ export function svView(id) {
   const cert = ro ? `<div class="panel"><h3 style="font-size:16px;margin-bottom:10px">Certification</h3><div class="g3"><div><span class="muted">Engineer</span><br><b>${esc(j.engineer_name)}</b><br><span class="muted">${esc(j.engineer_quals || '')}</span>${j.engineer_sig ? `<br><img class="sig" src="${esc(j.engineer_sig)}" alt="Engineer signature">` : ''}</div>
     <div><span class="muted">${esc(f.approver || 'Checked by')}</span><br>${esc(j.approver_name || '—')}${j.approver_sig ? `<br><img class="sig" src="${esc(j.approver_sig)}" alt="Signature">` : ''}</div><div><span class="muted">Customer</span><br>${esc(j.customer_name || '—')}${j.customer_sig ? `<br><img class="sig" src="${esc(j.customer_sig)}" alt="Signature">` : ''}</div></div><p class="hint">Issued ${ft(j.issued_at)}. Issued certificates can't be changed; start a new visit to correct one.</p></div>` : '';
   return `<div class="svhead" style="border-top:6px solid ${f.color}"><div class="row"><a class="btn sm ghost" href="#/services">← Service jobs</a><div class="row sp"><button class="btn sm" data-act="svPdf" data-id="${j.id}">${ro ? 'Certificate PDF' : 'Preview PDF'}</button>${ro ? '' : `<button class="btn sm dng" data-act="svDel" data-id="${j.id}">Delete draft</button><button class="btn sm pri" data-act="svCertify" data-id="${j.id}">Certify and issue</button>`}</div></div>
-  <div class="row" style="margin-top:8px">${tag(j)}${statusTag(j)}</div><h2 style="margin:8px 0 4px">${esc(f.name)}</h2>
+  <div class="row" style="margin-top:8px">${tag(j)}${statusTag(j)}</div><h2 style="margin:8px 0 4px">${esc(f.tplName || f.name)}</h2>
   <div class="meta"><b style="color:var(--ink)">${esc(j.cert_no)}</b><span>${esc(cName(j.client_id))} · ${esc(st.name)}</span><span>${esc(f.std)}</span>${ro ? '' : `<span>${m.answers ? `<b style="color:var(--vh)">${m.answers} checks to answer</b>` : 'All checks answered'}${m.nc ? ` · <b style="color:var(--vh)">${m.nc} non-conformance${m.nc > 1 ? 's' : ''} to describe</b>` : ''}</span>`}</div></div>
   <div class="page"><div class="panel"><h3 style="font-size:16px;margin-bottom:10px">Visit details</h3><div class="g3">
     ${ro ? `<div><span class="muted">Visit date</span><br>${fd(j.visit_date)}</div><div><span class="muted">Visit type</span><br>${esc(d.visit_type)}</div><div><span class="muted">Site address</span><br>${esc(st.address || '—')}</div>`
@@ -347,13 +382,16 @@ export function svField(el, isChange) {
 export async function svClick(d, btn) {
   const j = d.id && byId('service_jobs', d.id);
   switch (d.act) {
-    case 'svNew': newModal(d.s, d.t); return true;
+    case 'svNew': newModal(d.s, d.t, d.tpl); return true;
     case 'svCreate': {
-      const sid = $('#svn-s').value, t = $('#svn-t').value, s = byId('sites', sid); if (!s) { toast('Choose a site', true); return true; }
-      const row = { id: uid(), site_id: sid, client_id: s.client_id, type: t, cert_no: newCertNo(t), status: 'Draft', visit_date: today(), interval_months: FORMS[t].defMonths, data: blankData(t), engineer_name: window.__me?.full_name || null };
+      const sid = $('#svn-s').value, pick = $('#svn-tp').value || '', s = byId('sites', sid); if (!s) { toast('Choose a site', true); return true; }
+      const tp = byId('job_templates', pick), t = tp ? tp.service : pick.replace(/^std:/, ''); if (!FORMS[t]) { toast('Choose a job form', true); return true; }
+      if (tp && tp.published_version == null) { toast('This form is waiting for technical review', true); return true; }
+      const row = { id: uid(), site_id: sid, client_id: s.client_id, type: t, cert_no: newCertNo(t), status: 'Draft', visit_date: today(), interval_months: tp?.months || FORMS[t].defMonths, data: blankData(t), engineer_name: window.__me?.full_name || null };
+      if (tp) { row.data.tpl = tplSnap(tp); if (tp.visit_type) row.data.visit_type = tp.visit_type; row.data.f = { ...(tp.preset || {}) }; }
       const prev = rows('service_jobs').filter((x) => x.created_by === window.__me?.id && x.engineer_quals).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]; if (prev) row.engineer_quals = prev.engineer_quals;
-      const last = rows('service_jobs').filter((x) => x.site_id === sid && x.type === t && x.status === 'Issued').sort((a, b) => b.visit_date.localeCompare(a.visit_date))[0];
-      if (last) { row.data.f = { ...last.data.f }; if (FORMS[t].register) row.data.reg = last.data.reg.map((r) => ({ ...r, id: uid(), res: '', vis: '', earth: '', ins: '', qfail: false, work: r.work ? '' : r.work })); if (t === 'fra') row.data.visit_type = 'Review of previous assessment'; }
+      const last = rows('service_jobs').filter((x) => x.site_id === sid && x.type === t && x.status === 'Issued' && (x.data.tpl?.id || null) === (tp?.id || null)).sort((a, b) => b.visit_date.localeCompare(a.visit_date))[0];
+      if (last) { row.data.f = { ...row.data.f, ...last.data.f }; if (FORMS[t].register) row.data.reg = last.data.reg.map((r) => ({ ...r, id: uid(), res: '', vis: '', earth: '', ins: '', qfail: false, work: r.work ? '' : r.work })); if (t === 'fra') row.data.visit_type = 'Review of previous assessment'; }
       closeModal(); await ins('service_jobs', row).catch(() => {}); location.hash = '#/service/' + row.id; return true;
     }
     case 'svAns': { if (!j || j.status === 'Issued') return true; const cur = j.data.ans[d.k] || {}; j.data.ans[d.k] = { ...cur, a: cur.a === d.v ? '' : d.v }; syncFindings(j); save(j, 0); window.__render(); return true; }
@@ -377,16 +415,60 @@ export async function svClick(d, btn) {
   return false;
 }
 
-function newModal(sid, t) {
+// The job picker: every published job template, grouped by service. A service with no job templates at all (before
+// migration 024) offers its built-in form. Superadmins also see templates waiting for review, greyed out.
+const PICK_HEAD = { fra: 'Fire risk assessment', fa: 'Fire alarm', el: 'Emergency lighting', ext: 'Fire extinguishers', pat: 'Portable appliances (PAT)', mfc: 'Monthly visits' };
+const pickOk = (x) => x.active && x.published_version != null;
+function pickerOpts(sel) {
+  const sup = (window.__me?.role === 'admin' && !!window.__me?.is_super);
+  return Object.keys(FORMS).map((svc) => { const all = rows('job_templates').filter((x) => x.service === svc && x.active).sort((a, b) => b.is_standard - a.is_standard || a.sort - b.sort || a.name.localeCompare(b.name));
+    const opts = !all.length ? `<option value="std:${svc}"${sel === 'std:' + svc ? ' selected' : ''}>${esc(FORMS[svc].name)}</option>`
+      : all.filter((x) => pickOk(x) || sup).map((x) => `<option value="${x.id}"${pickOk(x) ? (x.id === sel ? ' selected' : '') : ' disabled'}>${esc(x.name)}${pickOk(x) ? ' · v' + x.published_version : ' · awaiting technical review'}</option>`).join('');
+    return opts ? `<optgroup label="${esc(PICK_HEAD[svc] || FORMS[svc].name)}">${opts}</optgroup>` : ''; }).join('');
+}
+function newModal(sid, t, tid) {
   const pre = sid && byId('sites', sid), cid = pre ? pre.client_id : rows('clients')[0]?.id;
   if (!cid) return toast('Onboard a client first', true);
+  const tp = tid && byId('job_templates', tid);
+  // Default: the template asked for, else the service's standard template, else the first one that can be picked.
+  const std = t && rows('job_templates').find((x) => x.service === t && x.is_standard && pickOk(x));
+  let sel = tp && pickOk(tp) ? tp.id : std ? std.id : t && !rows('job_templates').some((x) => x.service === t) ? 'std:' + t : '';
+  if (!sel) sel = rows('job_templates').filter(pickOk).sort((a, b) => b.is_standard - a.is_standard || a.sort - b.sort)[0]?.id || 'std:' + Object.keys(FORMS)[0];
   const siteOpts = (c) => rows('sites').filter((s) => s.client_id === c).sort((a, b) => a.name.localeCompare(b.name)).map((s) => `<option value="${s.id}"${s.id === sid ? ' selected' : ''}>${esc(s.name)}</option>`).join('');
-  openModal(`<h3>New service job</h3><div class="g2"><label class="full">Service<select id="svn-t">${Object.entries(FORMS).map(([k, f]) => `<option value="${k}"${k === t ? ' selected' : ''}>${esc(f.name)} — ${esc(f.std)}</option>`).join('')}</select></label>
+  const verOf = (v) => { const x = byId('job_templates', v); return x ? `v${x.published_version}` : ''; };
+  openModal(`<h3>New service job</h3><div class="g2"><label class="full">Job form<select id="svn-tp" size="${Math.min(16, rows('job_templates').filter((x) => x.active).length + Object.keys(FORMS).length + 1)}" style="height:auto;padding:4px">${pickerOpts(sel)}</select></label>
   <label>Client<select id="svn-c">${[...rows('clients')].sort((a, b) => a.name.localeCompare(b.name)).map((c) => `<option value="${c.id}"${c.id === cid ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label><label>Site<select id="svn-s">${siteOpts(cid)}</select></label></div>
-  <p class="hint">If the site has an earlier certificate for this service, its details and item list are copied in for you to re-test.</p>
-  <div class="ft"><button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="svCreate">Start job</button></div>`);
+  <p class="hint">Only published versions can be picked${(window.__me?.role === 'admin' && !!window.__me?.is_super) ? '; greyed ones are waiting for technical review in the Template library' : ''}. The job keeps the version it starts with, so publishing a newer version later never changes it or its certificate. If the site has an earlier certificate for this form, its details and item list are copied in for you to re-test.</p>
+  <div class="ft"><button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="svCreate" id="svn-go">Start job${verOf(sel) ? ' on ' + verOf(sel) : ''}</button></div>`);
   $('#svn-c').onchange = (e) => { $('#svn-s').innerHTML = siteOpts(e.target.value); };
+  $('#svn-tp').onchange = (e) => { $('#svn-go').textContent = 'Start job' + (verOf(e.target.value) ? ' on ' + verOf(e.target.value) : ''); };
 }
+// ---------- previews for the Template library ----------
+// A job made from a template (or a draft version), never saved: the engineer's screen and the client's PDF.
+function previewJob(tp, sample) {
+  const t = tp.service, snap = tplSnap({ ...tp, published_version_id: tp.vid });
+  const j = { id: 'pv-' + uid(), site_id: 'pv-site', client_id: 'pv-client', type: t, cert_no: `SB-${t.toUpperCase()}-SAMPLE`, status: 'Draft', visit_date: today(), interval_months: tp.months || FORMS[t].defMonths,
+    data: { ...blankData(t), tpl: snap, f: { ...(tp.preset || {}) } }, engineer_name: window.__me?.full_name || 'Safetybiz engineer', engineer_quals: '' };
+  if (tp.visit_type) j.data.visit_type = tp.visit_type;
+  const f = F(j);
+  if (sample && sample !== 'blank') {
+    const items = groupsOf(j).flatMap((g) => g.items); items.forEach(([k]) => { j.data.ans[k] = { a: f.ans[0] }; });
+    if (sample === 'actions') items.slice(0, 2).forEach(([k]) => { j.data.ans[k] = { a: f.bad, c: 'Sample finding: describe what is wrong and what must be done.' }; });
+    syncFindings(j); j.data.fx.forEach((x) => { if (!x.text) x.text = 'Sample finding: describe what is wrong and what must be done.'; });
+    j.outcome = sample === 'actions' ? 'Unsatisfactory' : 'Satisfactory'; if (f.risk) { j.data.rl = 'Low'; j.data.rs = 'Slight harm'; }
+    j.data.summary = 'Sample summary written by the engineer.';
+  }
+  return j;
+}
+// The sample site, client and job exist only while the preview is drawn.
+const sampleOn = (j) => { const keep = { s: rows('sites'), c: rows('clients'), j: rows('service_jobs') };
+  D.sites = keep.s.concat({ id: 'pv-site', client_id: 'pv-client', name: 'Sample premises', address: '1 Sample Street, Sample Town' }); D.clients = keep.c.concat({ id: 'pv-client', name: 'Sample client' }); D.service_jobs = keep.j.concat(j);
+  return () => { D.sites = keep.s; D.clients = keep.c; D.service_jobs = keep.j; }; };
+export function previewJobHtml(tp) { const j = previewJob(tp), off = sampleOn(j); try { return svView(j.id); } finally { off(); } }
+export async function previewJobPdf(tp, sample) { const j = previewJob(tp, sample), off = sampleOn(j); try { return await certPDF(j, 'blob'); } finally { off(); } }
+
+// The copy of a template kept on a job.
+const tplSnap = (x0) => { const x = resolveTpl(x0); return x ? { id: x.id, vid: x.published_version_id || x.vid || null, code: x.code, name: x.name, version: x.version, doc_type: x.doc_type || null, title: x.title, std_long: x.std_long, fields: x.fields || [], groups: x.groups || [], replace_groups: !!x.replace_groups, is_standard: !!x.is_standard, full: !!x.full } : null; };
 
 function certifyModal(j) {
   const m = missing(j), f = F(j);
@@ -421,7 +503,7 @@ async function issue(j, btn) {
     const path = `${j.client_id}/${j.site_id}/${uid()}-${j.cert_no}.pdf`;
     const up = await sb.storage.from('compliance').upload(path, blob, { contentType: 'application/pdf', upsert: false });
     if (up.error) throw up.error;
-    const dt = rows('compliance_doc_types').find((t) => F(j).doc.test(t.name));
+    const dt = (F(j).docName && rows('compliance_doc_types').find((t) => t.name === F(j).docName)) || rows('compliance_doc_types').find((t) => F(j).doc.test(t.name));
     const docId = uid();
     if (dt) await ins('site_documents', { id: docId, site_id: j.site_id, client_id: j.client_id, doc_type_id: dt.id, not_applicable: false, issue_date: j.visit_date, expiry_date: issued.next_due, provider: 'Safetybiz', reference: j.cert_no, notes: `${j.outcome}. ${j.data.fx.length} finding${j.data.fx.length === 1 ? '' : 's'}.`, file_path: path, file_name: `${j.cert_no}.pdf`, file_size: blob.size });
     await upd('service_jobs', j.id, { ...sig, status: 'Issued', site_document_id: dt ? docId : null });
@@ -469,7 +551,7 @@ export async function certPDF(j, mode) {
       body: [['Client', cName(j.client_id), 'Visit date', fd(j.visit_date)], ['Premises', st.name || '', 'Visit type', d.visit_type || ''], ['Address', st.address || '—', 'Certificate no.', j.cert_no], ['Contractor', 'Safetybiz', 'Engineer', [j.engineer_name, j.engineer_quals].filter(Boolean).join(', ') || '—']] }) + 3;
     const fields = f.fields.filter((x) => d.f[x.k]);
     // FRA checklist answers are Yes / No / N/A; a No is a non-conformance.
-    if (fields.length) { y = bar(y, j.type === 'fra' ? 'Premises information' : 'System details'); y = tbl({ startY: y, theme: 'plain', styles: { fontSize: 8.5, cellPadding: 1.6 }, columnStyles: { 0: { fontStyle: 'bold', cellWidth: 62 } }, body: fields.map((x) => [x.l, x.t === 'date' ? fd(d.f[x.k]) : d.f[x.k]]) }) + 3; }
+    if (fields.length) { y = bar(y, j.type === 'fra' ? 'Premises information' : j.type === 'mfc' ? 'Visit details' : 'System details'); y = tbl({ startY: y, theme: 'plain', styles: { fontSize: 8.5, cellPadding: 1.6 }, columnStyles: { 0: { fontStyle: 'bold', cellWidth: 62 } }, body: fields.map((x) => [x.l, x.t === 'date' ? fd(d.f[x.k]) : d.f[x.k]]) }) + 3; }
     if (f.readings && f.readings.some((r) => d.r[r.k])) {
       const rb = f.readings.filter((r) => d.r[r.k]).map((r) => [r.l.replace(/, (optional|if used)$/, ''), d.r[r.k]]);
       if (j.type === 'fa' && d.r.false && +d.f.detectors) rb.push(['False alarm rate', `${((+d.r.false / +d.f.detectors) * 100).toFixed(1)} per 100 detectors per year`]);

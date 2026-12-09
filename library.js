@@ -1,10 +1,13 @@
-// Template library: ready-made Safetybiz documents for health and safety, fire safety and food safety
+// Template library. Two parts:
+//  * Job templates (Safetybiz only): versions of the service job forms that engineers pick when starting a job.
+//  * Shop check templates: ready-made Safetybiz documents for health and safety, fire safety and food safety
 // (assessments, checklists, logs, forms, policies and procedures). Separate from the Topic library.
 // Only Safetybiz superadmins add or change templates; organisation administrators and managers open, print and
 // download them (the database decides who sees which: General plus the organisation's sectors). Staff don't see it.
 import { sb, $, esc, fd, today, uid, toast, openModal, closeModal, fetchAll, rows, byId, niceError, D } from './core.js';
 import { page, ckBody, openPrint } from './food-doc.js';
 import { LOGO } from './pdf.js';
+import { jobsView, jobPage, jobClick, jobsField, jobsCount } from './jobtpl.js';
 
 export const AREAS = ['Health and safety', 'Fire safety', 'Food safety'];
 const KINDS = [['Assessment', 'Assessments'], ['Checklist', 'Checklists'], ['Log', 'Logs and records'], ['Form', 'Forms'], ['Policy', 'Policies'], ['SOP', 'Procedures (SOPs)']];
@@ -12,7 +15,7 @@ const AREA_ICON = { 'Health and safety': '⛑', 'Fire safety': '🔥', 'Food saf
 const AREA_HINT = { 'Health and safety': 'Accidents, inspections, COSHH, training, policies', 'Fire safety': 'Fire risk assessment, alarm, emergency lighting, drills', 'Food safety': 'Temperature logs, opening and closing checks, cleaning' };
 const LAYOUTS = [['tick', 'Tick list (checks by day)'], ['table', 'Table with blank rows'], ['questions', 'Questions with space to answer'], ['assess', 'Assessment (details, Yes / No / N/A questions, action plan)'], ['policy', 'Policy text'], ['sop', 'Procedure (purpose and steps)']];
 const MAX_MB = 20, NEW_DAYS = 60;
-const S = { loaded: false, loading: null, area: '', kind: '', q: '' };
+const S = { loaded: false, loading: null, area: '', kind: '', q: '', tab: 'jobs' };
 let CTX = { super: false, admin: false, org: '', site: '', sectors: [] };
 
 // ---------- data ----------
@@ -32,6 +35,13 @@ const kindTag = (k) => `<span class="tag">${esc({ Assessment: 'Assessment', Chec
 export function libView(r, ctx) {
   CTX = ctx;
   if (!S.loaded) { libLoad().then(() => window.__render()); return '<div class="page"><p class="muted">Loading templates…</p></div>'; }
+  if (!CTX.admin) return shopView();
+  if (r[1] === 'job') return jobPage(r[2], r[3], CTX);
+  const tabs = `<div class="seg" style="margin-bottom:14px"><button class="${S.tab === 'jobs' ? 'on' : ''}" data-act="lbTab" data-v="jobs">Job templates (${jobsCount()})</button><button class="${S.tab === 'shop' ? 'on' : ''}" data-act="lbTab" data-v="shop">Shop check templates (${all().length})</button></div>`;
+  return (S.tab === 'jobs' ? jobsView(CTX, S.q) : shopView()).replace('<div class="page">', '<div class="page">' + tabs);
+}
+
+function shopView() {
   const q = S.q.toLowerCase();
   const base = all(), list = base.filter((t) => (!S.area || t.area === S.area) && (!S.kind || t.kind === S.kind)
     && (!q || [t.title, t.summary, t.code, t.frequency, (t.sectors || []).join(' ')].join(' ').toLowerCase().includes(q)))
@@ -167,6 +177,8 @@ async function save(id, btn) {
 // ---------- events ----------
 export async function libClick(e, b) {
   const a = b.dataset.act, t = b.dataset.id ? byId('library_templates', b.dataset.id) : null;
+  if (a === 'lbTab') { S.tab = b.dataset.v; S.q = ''; return window.__render(); }
+  if (CTX.admin && (a.startsWith('lbJob') || a.startsWith('lbEd') || a.startsWith('lbPv')) && await jobClick(a, b)) return;
   if (a === 'lbArea') { S.area = S.area === b.dataset.v ? '' : b.dataset.v; S.kind = ''; return window.__render(); }
   if (a === 'lbKind') { S.kind = b.dataset.v; return window.__render(); }
   if (a === 'lbClear') { S.area = ''; S.kind = ''; S.q = ''; return window.__render(); }
@@ -187,5 +199,5 @@ export async function libClick(e, b) {
   }
 }
 // Search box. Returns true when the page should re-render.
-export function libField(el) { if (el.dataset.lb === 'q') { S.q = el.value; return true; } return false; }
-export const libCount = () => (S.loaded ? all().filter((t) => t.active).length : '');
+export function libField(el) { if (el.dataset.lb === 'q') { S.q = el.value; return true; } return jobsField(el); }
+export const libCount = () => (S.loaded ? all().filter((t) => t.active).length + jobsCount() : '');
