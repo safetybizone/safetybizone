@@ -23,7 +23,7 @@ async function printPopup(pg, sel, file) {
   const nav = await sa.locator('.navs').innerText();
   check('Safetybiz menu keeps Topic library', nav.includes('Topic library'));
   check('Safetybiz menu has Template library', nav.includes('Template library'));
-  await go(sa, 'templates'); await sa.waitForSelector('.lbtiles');
+  await go(sa, 'templates'); await sa.click('[data-act=lbTab][data-v=shop]'); await sa.waitForSelector('.lbtiles');
   check('three area tiles', (await sa.locator('.lbt').count()) === 3);
   check('all 45 templates listed', (await sa.locator('.page').innerText()).includes('45 templates'));
   await sa.screenshot({ path: OUT + '01-library-safetybiz.png' });
