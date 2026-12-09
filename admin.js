@@ -292,6 +292,7 @@ export function adminView(r) {
     { k: 'food', href: 'food', icon: 'food', label: 'Food safety plans', c: foodCounts().awaiting || '' },
     { k: 'topics', href: 'topics', icon: 'lib', label: 'Topic library', c: rows('topic_library').filter((t) => t.active).length },
     { k: 'templates', href: 'templates', icon: 'tpl', label: 'Template library', c: libCount() },
+    { k: 'subs', href: 'subs', icon: 'flask', label: 'Substance register' },
     { k: 'hazards', href: 'hazards', icon: 'hz', label: 'Hazard register' },
     { k: 'controls', href: 'controls', icon: 'ctl', label: 'Control register' },
     { k: 'actions', href: 'actions', icon: 'acts', label: 'Actions', c: open },
@@ -304,11 +305,11 @@ export function adminView(r) {
   if (MGR()) {
     // Managers keep their own menu (portal.js); only the risk assessment screens come from here.
     nav.splice(0, nav.length, { k: 'home', href: '', icon: 'dash', label: 'Dashboard' }, { k: 'sites', href: 'sites', icon: 'site', label: 'Assigned sites' }, { k: 'ras', href: 'ras', icon: 'ra', label: 'Risk assessments' },
-      { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre' }, { k: 'templates', href: 'templates', icon: 'tpl', label: 'Template library' }, { k: 'actions', href: 'actions', icon: 'acts', label: 'Actions' }, { k: 'staff', href: 'staff', icon: 'team', label: 'People' }, { k: 'records', href: 'records', icon: 'sign', label: 'Sign-offs' });
+      { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre' }, { k: 'templates', href: 'templates', icon: 'tpl', label: 'Template library' }, { k: 'subs', href: 'subs', icon: 'flask', label: 'Substance register' }, { k: 'actions', href: 'actions', icon: 'acts', label: 'Actions' }, { k: 'staff', href: 'staff', icon: 'team', label: 'People' }, { k: 'records', href: 'records', icon: 'sign', label: 'Sign-offs' });
   } else if (CO()) {
     // Company administrators: Dashboard, Sites, Risk assessments, Compliance centre, Actions, People, Sign-offs, Settings.
     const by = Object.fromEntries(nav.map((n) => [n.k, n])), pend = pendingSites(myCo()).length;
-    nav.splice(0, nav.length, by.dash, { k: 'sites', href: 'sites', icon: 'site', label: 'Sites', c: pend ? pend + ' pending' : '' }, by.ras, by.compliance, { ...by.food, label: 'Food safety' }, by.templates, by.actions,
+    nav.splice(0, nav.length, by.dash, { k: 'sites', href: 'sites', icon: 'site', label: 'Sites', c: pend ? pend + ' pending' : '' }, by.ras, by.compliance, { ...by.food, label: 'Food safety' }, by.templates, by.subs, by.actions,
       { k: 'people', href: 'people', icon: 'team', label: 'People' }, by.signoffs, { k: 'settings', href: 'settings', icon: 'gear', label: 'Settings' });
   }
   let active = 'dash', title = 'Dashboard', body;
@@ -319,7 +320,7 @@ export function adminView(r) {
   else if (p0 === 'client') { active = 'clients'; title = 'Organisation'; body = vClient(p1, p2); }
   else if (p0 === 'site') { active = CO() ? 'sites' : 'clients'; title = 'Site'; body = vSite(p1, p2); }
   else if (p0 === 'ras') { active = 'ras'; title = 'Risk assessments'; body = vRAs(); }
-  else if (p0 === 'ra') { active = 'ras'; title = 'Risk assessment'; body = vRA(p1, p2 || 'details'); }
+  else if (p0 === 'ra') { const tp = byId('assessments', p1)?.is_template; active = tp ? 'templates' : 'ras'; title = tp ? 'Template library' : 'Risk assessment'; body = vRA(p1, p2 || 'details'); }
   else if (p0 === 'compliance') { active = 'compliance'; title = 'Compliance centre'; body = ccView(r, CO() ? { admin: false, base: 'compliance', siteDetails: true, builder: true } : { admin: true, base: 'compliance', clientName: cName, clientFilter: S.ccClient, siteDetails: true, builder: true }); }
   else if (p0 === 'services' && !CO()) { active = 'services'; title = 'Service jobs'; body = svList(); }
   else if (p0 === 'service') { active = CO() ? 'compliance' : 'services'; title = 'Service job'; body = svView(p1);
@@ -328,6 +329,10 @@ export function adminView(r) {
   else if (p0 === 'food' && !MGR()) { active = 'food'; title = CO() ? 'Food safety' : 'Food safety plans'; body = fdView(r, { admin: !CO(), co: CO() ? myCo() : null }); }
   else if (p0 === 'billing' && BILL()) { active = 'billing'; title = 'Billing'; body = blView(p1); }
   else if (p0 === 'invoice' && BILL()) { active = 'billing'; title = 'Billing'; body = blInvoiceView(p1); }
+  else if (p0 === 'rtpl') { active = 'templates'; title = 'Template library'; body = rtTemplateView(p1, p2 || 'content'); }
+  else if (p0 === 'rtrev') { active = 'ras'; title = 'Risk assessment'; body = rtReviewView(p1); }
+  else if (p0 === 'subs') { active = 'subs'; title = 'Substance register'; body = rtSubsView(); }
+  else if (p0 === 'sub') { active = 'subs'; title = 'Substance register'; body = rtSubView(p1); }
   else if (p0 === 'templates') { active = 'templates'; title = 'Template library'; body = libView(r, { super: SUPER(), admin: !CO(), org: CO() ? byId('clients', myCo())?.name || '' : '', site: '', sectors: SECTORS() }); }
   else if (p0 === 'topics') { active = 'topics'; title = 'Topic library'; body = vTopics(); }
   else if (p0 === 'hazards') { active = 'hazards'; title = 'Hazard register'; body = vHazReg(); }
@@ -694,8 +699,8 @@ function suggestedFor(a, h) {
 }
 function ctlRow(a, c) {
   const act = rows('actions').find((x) => x.assessment_control_id === c.id);
-  return `<div class="cbox${c.tpl_item_id && !c.confirmed ? ' uc' : ''}">${ctlSrc(c)}<div class="ctl">${sel(`assessment_controls|${c.id}|type`, c.type, CTYPES, '')}<input id="c-${c.id}-t" data-b="assessment_controls|${c.id}|title" value="${esc(c.title)}" placeholder="Control measure" aria-label="Control measure">${sel(`assessment_controls|${c.id}|state`, c.state, [['In place', 'Yes — in place'], ['Planned', 'No — not in place'], ['N/A', 'N/A']], '')}
-  ${act ? `<a class="linked" href="#/ra/${a.id}/actions">✓ Action ${act.status === 'Done' ? 'done' : act.status.toLowerCase()}</a>` : c.state === 'Planned' ? `<button class="btn sm" data-act="ctlAct" data-id="${c.id}">Create action</button>` : '<span></span>'}<button class="btn sm ghost" data-act="delCtl" data-id="${c.id}" aria-label="Remove control">✕</button></div>
+  return `<div class="cbox${c.tpl_item_id && !c.confirmed ? ' uc' : ''}">${ctlSrc(c)}<div class="ctl">${sel(`assessment_controls|${c.id}|type`, c.type, CTYPES, '')}<input id="c-${c.id}-t" data-b="assessment_controls|${c.id}|title" value="${esc(c.title)}" placeholder="Control measure" aria-label="Control measure">${a.is_template ? '<span></span><span></span>' : sel(`assessment_controls|${c.id}|state`, c.state, [['In place', 'Yes — in place'], ['Planned', 'No — not in place'], ['N/A', 'N/A']], '')}
+  ${a.is_template ? '' : act ? `<a class="linked" href="#/ra/${a.id}/actions">✓ Action ${act.status === 'Done' ? 'done' : act.status.toLowerCase()}</a>` : c.state === 'Planned' ? `<button class="btn sm" data-act="ctlAct" data-id="${c.id}">Create action</button>` : '<span></span>'}<button class="btn sm ghost" data-act="delCtl" data-id="${c.id}" aria-label="Remove control">✕</button></div>
   <textarea id="c-${c.id}-d" data-b="assessment_controls|${c.id}|description" placeholder="Description (optional)" style="min-height:48px">${esc(c.description)}</textarea>
   <div style="margin-top:6px">${photoStrip('assessment_controls', c, false)}</div></div>`;
 }

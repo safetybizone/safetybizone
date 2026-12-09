@@ -6,6 +6,7 @@ import {
 import { assessmentPDF, signOffsPDF, ctlScore, ctlLabel } from './pdf.js';
 import { ccView, ccClick, fhrsChip, siteCounts, raTotals } from './compliance.js';
 import { libView } from './library.js';
+import { rtRequiredPanel, kindTag } from './ratpl.js';
 import { FORMS } from './services.js';
 import { photoStrip, photoList } from './photos.js';
 
@@ -50,7 +51,7 @@ export function portalView(r) {
   // Staff: My risk assessments, Awaiting my acknowledgement, My sign-off history. (No certificates, service jobs, reports or settings.)
   const nav = isMgr()
     ? [{ k: 'home', href: '', icon: 'dash', label: 'Dashboard' }, { k: 'sites', href: 'sites', icon: 'site', label: 'Assigned sites' }, { k: 'ras', href: 'ras', icon: 'ra', label: 'Risk assessments', c: todo || '' },
-      { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre', c: ccBadge() }, { k: 'templates', href: 'templates', icon: 'tpl', label: 'Template library' }, { k: 'actions', href: 'actions', icon: 'acts', label: 'Actions', c: openActs || '' }, { k: 'staff', href: 'staff', icon: 'team', label: 'People' }, { k: 'records', href: 'records', icon: 'sign', label: 'Sign-offs' }]
+      { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre', c: ccBadge() }, { k: 'templates', href: 'templates', icon: 'tpl', label: 'Template library' }, { k: 'subs', href: 'subs', icon: 'flask', label: 'Substance register' }, { k: 'actions', href: 'actions', icon: 'acts', label: 'Actions', c: openActs || '' }, { k: 'staff', href: 'staff', icon: 'team', label: 'People' }, { k: 'records', href: 'records', icon: 'sign', label: 'Sign-offs' }]
     : [{ k: 'home', href: '', icon: 'ra', label: 'My risk assessments' }, { k: 'todo', href: 'todo', icon: 'acts', label: 'Awaiting my acknowledgement', c: todo || '' }, { k: 'history', href: 'history', icon: 'sign', label: 'My sign-off history' }];
   let active = 'home', title = isMgr() ? 'Dashboard' : 'My risk assessments', body;
   if (r[0] === 'a') { active = isMgr() ? 'ras' : 'home'; title = 'Risk assessment'; body = vAssessment(r[1]); }
@@ -79,7 +80,7 @@ function workPanel() {
 }
 function vHome(L, part) {
   const first = (S.me.full_name || '').split(' ')[0];
-  if (part === 'ras' && canEdit() && !L.length) return `<div class="page">${workPanel()}</div>`;
+  if (part === 'ras' && canEdit() && !L.length) return `<div class="page">${rtRequiredPanel()}${workPanel()}</div>`;
   if (!L.length) return `<div class="page"><h2 style="margin-bottom:6px">Hello${first ? ', ' + esc(first) : ''}</h2><div class="empty"><h3>No risk assessments yet</h3><p class="muted">When Safetybiz publishes a risk assessment for ${isMgr() ? 'your company' : 'your site'}, it will appear here for you to read and sign.</p></div></div>`;
   const todo = L.filter((a) => !mySigned(a));
   let stats = '';
@@ -101,8 +102,15 @@ function vHome(L, part) {
   if (part === 'sites') return `<div class="page">${siteBlock}</div>`;
   if (part === 'todo') return `<div class="page">${todoBlock}</div>`;
   const cards = `${Object.keys(bySite).map((sid) => `<h3 style="font-size:16px;margin:18px 0 10px">${esc(sName(sid) || 'Site')}</h3><div class="cards">${bySite[sid].map((a) => card(a)).join('')}</div>`).join('') || '<div class="empty"><h3>No risk assessments yet</h3><p class="muted">Published risk assessments for your site appear here.</p></div>'}`;
-  if (part === 'ras') return `<div class="page">${canEdit() ? workPanel() + '<h2 style="font-size:18px;margin:6px 0 0">Published to staff</h2>' : ''}${!isMgr() && todo.length ? `<p class="pwbar" style="margin:0 0 14px"><span><b>${todo.length} to read and sign.</b></span><a class="btn sm pri" href="#/todo">Show me</a></p>` : ''}${cards}</div>`;
+  if (part === 'ras') return `<div class="page">${canEdit() ? rtRequiredPanel() + workPanel() + '<h2 style="font-size:18px;margin:6px 0 0">Published to staff</h2>' : ''}${!isMgr() && todo.length ? `<p class="pwbar" style="margin:0 0 14px"><span><b>${todo.length} to read and sign.</b></span><a class="btn sm pri" href="#/todo">Show me</a></p>` : ''}${cards}</div>`;
   return `<div class="page"><div class="sect"><div><h2>Hello${first ? ', ' + esc(first) : ''}</h2><p class="muted" style="margin:4px 0 0">${isMgr() ? `You look after ${rows('sites').length} site${rows('sites').length === 1 ? '' : 's'}.` : nTodo ? 'Here is what needs doing.' : 'You\'re up to date.'}</p></div></div>${stats}${siteBlock}${todo.length ? todoBlock : ''}</div>`;
+}
+// COSHH: the product, its safety data sheet and how it is used, as frozen in the published version.
+function coshhLine(h) {
+  const s = h.substance, c = h.coshh || {};
+  if (!s && !c.used_for && !(c.routes || []).length) return '';
+  return `<div class="callout" style="margin:0 0 10px;background:#faf7fd">${s ? `<b>${esc(s.name)}</b>${s.supplier ? ' · ' + esc(s.supplier) : ''}${s.sds ? ` · safety data sheet rev ${esc(s.sds.revision || '?')}, ${fd(s.sds.issued_on)}` : ' · <b style="color:var(--vh)">no safety data sheet on file</b>'}${s.hazard_statements ? `<div class="muted">${esc(s.hazard_statements)}</div>` : ''}` : ''}
+  ${c.used_for ? `<div>Used for: ${esc(c.used_for)}</div>` : ''}${c.who ? `<div>Who and how often: ${esc(c.who)}</div>` : ''}${(c.routes || []).length ? `<div>Route of exposure: ${esc(c.routes.join(', '))}</div>` : ''}</div>`;
 }
 function card(a) {
   const signed = mySigned(a), aud = isMgr() ? audience(a) : [], n = isMgr() ? aud.filter((i) => { const p = profByEmail(i.email); return p && signedUsers(a).has(p.id); }).length : 0;
@@ -123,11 +131,11 @@ function vAssessment(id) {
   if (isMgr() && !S.sigs[id]) loadSigs(id);
   return `<div class="page"><div class="row"><a class="btn sm ghost" href="#/">← Back</a><div class="row sp">${canEdit() && byId('assessments', id) ? `<a class="btn sm pri" href="#/ra/${id}/details">Edit</a>` : ''}<button class="btn sm" data-act="pdf" data-id="${id}">Export PDF</button>${isMgr() ? `<button class="btn sm" data-act="ackPdf" data-id="${id}">Sign-offs PDF</button>` : ''}</div></div>
   <div class="panel" style="margin-top:10px"><h2 style="font-size:clamp(22px,3vw,30px)">${esc(a.title || 'Untitled')}</h2>
-  <div class="meta" style="margin:6px 0 12px"><span>${esc(sn.client?.name || '')} · ${esc(sn.site?.name || '')}</span><b style="color:var(--ink)">Version ${a.version}</b><span>Published ${fd(a.published_at)}</span><span>Renewal ${fd(a.review_date)}</span><span>${esc(a.ref)}</span></div>
+  <div class="meta" style="margin:6px 0 12px"><span>${esc(sn.client?.name || '')} · ${esc(sn.site?.name || '')}</span>${a.kind === 'coshh' ? kindTag('coshh') : ''}<b style="color:var(--ink)">Version ${a.version}</b><span>Published ${fd(a.published_at)}</span><span>Renewal ${fd(a.review_date)}</span><span>${esc(a.ref)}</span></div>
   ${a.description ? `<p style="max-width:72ch;margin:0 0 16px">${esc(a.description)}</p>` : ''}${ratingCard(a)}</div>
   <div class="panel"><h3 style="font-size:16px;margin-bottom:10px">People exposed</h3><div class="row">${(a.people_exposed || []).map((p) => `<span class="tag">${esc(p)}</span>`).join('') || '<span class="muted">Not specified</span>'}</div></div>
   ${(sn.hazards || []).map((h, i) => { const sc = ctlScore(h.controls || []), rs = (h.risk_l || 0) * (h.risk_s || 0), ha = acts.filter((x) => x.assessment_hazard_id === h.id);
-    return `<div class="panel"><div class="sect" style="margin-bottom:6px"><h3><span class="hn" style="font-size:13px;padding:4px 8px;margin-right:6px">${i + 1}</span>${esc(h.title)}</h3>${(h.controls || []).length ? `<span class="muted">${ctlLabel(h.controls)}</span>` : '<span class="tag bad">No controls</span>'}</div>${h.description ? `<p style="margin:0 0 8px">${esc(h.description)}</p>` : ''}
+    return `<div class="panel"><div class="sect" style="margin-bottom:6px"><h3><span class="hn" style="font-size:13px;padding:4px 8px;margin-right:6px">${i + 1}</span>${esc(h.title)}</h3>${(h.controls || []).length ? `<span class="muted">${ctlLabel(h.controls)}</span>` : '<span class="tag bad">No controls</span>'}</div>${h.description ? `<p style="margin:0 0 8px">${esc(h.description)}</p>` : ''}${coshhLine(h)}
     ${(h.controls || []).map((c) => ctlLine(c)).join('') || '<p class="muted">No control measures listed.</p>'}
     <div class="g3" style="margin-top:10px"><div><span class="muted">Risk score</span><br>${chip(rs)}</div><div><span class="muted">Person affected</span><br>${esc((h.people_affected || []).join(', ') || '—')}</div><div><span class="muted">Actions</span><br>${ha.length ? ha.map((x) => `${esc(x.title)} <span class="tag ${x.status === 'Done' ? 'ok' : isOd(x) ? 'bad' : ''}">${esc(x.status)}</span>`).join('<br>') : 'None'}</div></div></div>`; }).join('') || '<div class="panel"><p class="muted">No hazards listed.</p></div>'}
   ${(sn.controls || []).length ? `<div class="panel"><h3 style="font-size:16px;margin-bottom:6px">General controls</h3>${sn.controls.map((c) => ctlLine(c)).join('')}</div>` : ''}

@@ -13,7 +13,7 @@ let ME = null;
 export const setRtMe = (m) => { ME = m; R.loaded = false; };
 const ADM = () => ME?.role === 'admin', CO = () => ME?.role === 'client_admin', MGR = () => ME?.role === 'manager';
 const myOrg = () => ME?.client_id || null;
-const R = { loaded: false, loading: null, q: '', kind: '', ver: {}, subQ: '', subOrg: '', subShow: 'Active', keep: {} };
+const R = { loaded: false, loading: null, q: '', kind: '', ver: {}, verSig: {}, subQ: '', subOrg: '', subShow: 'Active', keep: {} };
 const KIND = { ra: 'Risk assessment', coshh: 'COSHH' };
 export const kindTag = (k) => `<span class="tag ${k === 'coshh' ? 'k-coshh' : 'k-ra'}">${KIND[k] || KIND.ra}</span>`;
 const T = (cls, t) => `<span class="tag ${cls}">${esc(t)}</span>`;
@@ -25,19 +25,28 @@ const SDS_YEARS = 3;
 
 // ---------- data ----------
 export async function rtLoad(force) {
-  if (!ME || ME.role === 'staff') { R.loaded = true; return; }
+  if (!ME || ME.role === 'staff') { R.loaded = true; R.at = Date.now(); return; }
   if (R.loaded && !force) return;
   if (R.loading && !force) return R.loading;
   const safe = (p) => p.catch((e) => { console.warn(e); return []; });
   const rpc = (f) => safe(sb.rpc(f).then(({ data, error }) => { if (error) throw error; return data || []; }));
   R.loading = Promise.all([safe(fetchAll('ra_template_versions')), safe(fetchAll('ra_template_issues')), safe(fetchAll('ra_na_requests')), rpc('ra_obligations'), rpc('ra_available'),
     safe(fetchAll('substances')), safe(fetchAll('substance_sds'))])
-    .then(([v, i, n, o, av, s, sds]) => { Object.assign(D, { rt_versions: v, rt_issues: i, rt_na: n, rt_obl: o, rt_avail: av, substances: s, substance_sds: sds }); R.loaded = true; })
+    .then(([v, i, n, o, av, s, sds]) => { Object.assign(D, { rt_versions: v, rt_issues: i, rt_na: n, rt_obl: o, rt_avail: av, substances: s, substance_sds: sds }); R.loaded = true; R.at = Date.now(); })
     .finally(() => { R.loading = null; });
   return R.loading;
 }
 // Views call this first: false means "loading", and the page re-renders once the data is in.
-export function rtReady() { if (R.loaded) return true; rtLoad().then(() => window.__render && window.__render()).catch((e) => toast(niceError(e), true)); return false; }
+export function rtReady() {
+  // Refresh quietly once the data is a minute old, so requests from other people show up without a reload.
+  if (R.loaded) {
+    if (!R.loading && Date.now() - (R.at || 0) > 60000) {
+      const sig = () => JSON.stringify([D.rt_versions, D.rt_issues, D.rt_na, D.rt_obl, D.rt_avail, D.substances, D.substance_sds]), before = sig();
+      R.at = Date.now(); rtLoad(true).then(() => { if (sig() !== before && window.__render) window.__render(); }).catch(() => {});
+    }
+    return true;
+  }
+  rtLoad().then(() => window.__render && window.__render()).catch((e) => toast(niceError(e), true)); return false; }
 const loadingHTML = '<p class="muted">Loading templates…</p>';
 
 // ---------- templates ----------
@@ -91,13 +100,15 @@ export function raTplInfo(a) {
 }
 
 // A snapshot of a working copy in the same shape as the database's ra_snapshot().
-function workSnap(a) {
+export function workSnap(a) {
   const hz = rows('assessment_hazards').filter((h) => h.assessment_id === a.id).sort((x, y) => x.sort - y.sort || (x.created_at || '').localeCompare(y.created_at || ''));
   const cs = rows('assessment_controls').filter((c) => c.assessment_id === a.id).sort((x, y) => x.sort - y.sort || (x.created_at || '').localeCompare(y.created_at || ''));
   const ctl = (c) => ({ id: c.id, title: c.title, description: c.description, type: c.type, state: c.state, tpl_item_id: c.tpl_item_id || null });
   return { assessment: { ...a }, hazards: hz.map((h) => ({ id: h.id, title: h.title, category: h.category, description: h.description, risk_l: h.risk_l, risk_s: h.risk_s, people_affected: h.people_affected || [], coshh: h.coshh || {}, controls: cs.filter((c) => c.assessment_hazard_id === h.id).map(ctl) })),
     controls: cs.filter((c) => !c.assessment_hazard_id || !hz.some((h) => h.id === c.assessment_hazard_id)).map(ctl) };
 }
+// Working copy differs from the last published version (content, not just a saved timestamp).
+const hasUnpub = (a, v) => diffSnap(v.snapshot, workSnap(a)).length > 0;
 // What changed between two template snapshots (items keep their ids from version to version).
 export function diffSnap(o, n) {
   const out = [], A = o?.assessment || {}, B = n?.assessment || {};
@@ -193,7 +204,7 @@ function tplRow(t, opts) {
   const ob = oblOf(t.id).filter((o) => !opts.co || o.client_id === myOrg()), sts = ob.map((o) => oblState(o.template_id, o.site_id).st);
   const n = (s) => sts.filter((x) => x === s).length, behind = n('Template updated: review');
   const ver = t.v ? `v${t.v.version}<div class="muted">${fd(t.v.published_at)}</div>` : 'Draft';
-  const unpub = t.d && t.v && t.d.updated_at > t.v.published_at;
+  const unpub = t.d && t.v && hasUnpub(t.d, t.v);
   const status = t.retired ? T('', 'Retired') : !t.v ? T('', 'Draft') : T('ok', 'Published') + (unpub && canEditTpl(t) ? ' ' + T('', 'Unpublished changes') : '') + (behind ? ' ' + T('warn', `v${t.v.version}: ${behind} site${behind > 1 ? 's' : ''} reviewing`) : '');
   const req = ob.length ? `<b>${ob.length}</b><div class="muted">${[n('Published') && `${n('Published')} done`, n('In progress') && `${n('In progress')} in progress`, n('Not started') && `${n('Not started')} not started`, behind && `${behind} to review`, (n('Not applicable') + n('Not applicable requested')) && `${n('Not applicable') + n('Not applicable requested')} N/A`].filter(Boolean).join(' · ')}</div>` : issuesOf(t.id).length ? '<span class="muted">Available only</span>' : '—';
   return `<tr class="click" data-go="${tplHref(t).slice(2)}"><td data-l="Template"><b>${esc(t.title)}</b>${opts.org ? `<div class="muted">${esc(cName(t.owner))}</div>` : ''}${t.desc ? `<div class="muted" style="max-width:52ch">${esc(t.desc.length > 140 ? t.desc.slice(0, 140) + '…' : t.desc)}</div>` : ''}</td>
@@ -215,7 +226,7 @@ export function tplTabs(a) {
     ['versions', 'Versions', t.vs.length], ['issued', 'Issued to', R.loaded ? issuesOf(n).length : null], ['sites', 'Site assessments', R.loaded ? siteRows(n).length : null], ['history', 'History']];
 }
 export function tplHead(a) {
-  const t = tplInfo(a.id), v = t?.v, unpub = v && a.updated_at > v.published_at;
+  const t = tplInfo(a.id), v = t?.v, unpub = v && hasUnpub(a, v);
   return `<b style="color:var(--ink)">${esc(a.ref)}</b>${kindTag(a.kind)}${a.status === 'Archived' ? T('', 'Retired') : v ? T('ok', `v${v.version} published ${fd(v.published_at)}`) : T('', 'Draft: not published')}${unpub ? T('', 'Unpublished changes') : ''}<span>Owner <b style="color:var(--ink)">${a.client_id ? esc(cName(a.client_id)) : 'Safetybiz'}</b></span><span>Review every <b style="color:var(--ink)">${a.review_months || 12} months</b></span>`;
 }
 export function tTplDetails(a) {
@@ -231,7 +242,10 @@ export function tTplDetails(a) {
 }
 export function tVersions(a) {
   if (!rtReady()) return loadingHTML;
-  const t = tplInfo(a.id), vs = t?.vs || [], sel = R.ver[a.id] ?? 'work', last = vs[0];
+  const t = tplInfo(a.id), vs = t?.vs || [], last = vs[0];
+  // A version picked earlier stays selected only until the template is edited again; then the working copy shows.
+  if (R.ver[a.id] !== undefined && R.verSig[a.id] !== JSON.stringify(workSnap(a))) delete R.ver[a.id];
+  const sel = R.ver[a.id] ?? 'work';
   const left = `<div class="panel"><h3 style="font-size:17px;margin-bottom:10px">Versions</h3>
   <a class="li" href="#" data-act="rtVer" data-v="work" style="${sel === 'work' ? 'background:var(--soft)' : ''}"><span class="tag">Draft</span><div><b>Working copy</b><div class="muted">${last ? `${diffCount(diffSnap(last.snapshot, workSnap(a)))} since v${last.version}` : 'Not published yet'}</div></div></a>
   ${vs.map((v) => `<a class="li" href="#" data-act="rtVer" data-v="${v.version}" style="${sel === v.version ? 'background:var(--soft)' : ''}"><span class="tag ${v.status === 'Published' ? 'ok' : ''}">v${v.version}</span><div><b>${v.status === 'Published' ? 'Published' : v.status} · ${fd(v.published_at)}</b><div class="muted">${esc(byId('profiles', v.published_by)?.full_name || '')}</div></div></a>`).join('')}</div>`;
@@ -394,10 +408,14 @@ async function startFrom(tid, sid, blank) {
       (h.controls || []).forEach((c, j) => ct.push({ assessment_id: a.id, assessment_hazard_id: id, title: c.title, description: c.description, type: c.type, state: 'In place', confirmed: false, tpl_item_id: c.id, sort: j })); });
     (s.controls || []).forEach((c, j) => ct.push({ assessment_id: a.id, assessment_hazard_id: null, title: c.title, description: c.description, type: c.type, state: 'In place', confirmed: false, tpl_item_id: c.id, sort: 100 + j }));
   }
-  let r = await sb.from('assessments').insert(a).select().single(); if (r.error) return toast(niceError(r.error), true);
-  rows('assessments').push(r.data);
-  if (hz.length) { r = await sb.from('assessment_hazards').insert(hz).select(); if (r.error) return toast(niceError(r.error), true); D.assessment_hazards = rows('assessment_hazards').concat(r.data); }
-  if (ct.length) { r = await sb.from('assessment_controls').insert(ct).select(); if (r.error) return toast(niceError(r.error), true); D.assessment_controls = rows('assessment_controls').concat(r.data); }
+  // Insert first, read back after: a manager's read rule only sees the row once the insert has committed.
+  let r = await sb.from('assessments').insert(a);
+  if (r.error) return toast(r.error.code === '23505' ? 'Someone has already started this assessment for the site. Reload the page to open it.' : niceError(r.error), true);
+  if (hz.length) { r = await sb.from('assessment_hazards').insert(hz); if (r.error) return toast(niceError(r.error), true); }
+  if (ct.length) { r = await sb.from('assessment_controls').insert(ct); if (r.error) return toast(niceError(r.error), true); }
+  const [ra, rh, rc] = await Promise.all([sb.from('assessments').select('*').eq('id', a.id).single(), sb.from('assessment_hazards').select('*').eq('assessment_id', a.id), sb.from('assessment_controls').select('*').eq('assessment_id', a.id)]);
+  const e = ra.error || rh.error || rc.error; if (e) return toast(niceError(e), true);
+  rows('assessments').push(ra.data); D.assessment_hazards = rows('assessment_hazards').concat(rh.data || []); D.assessment_controls = rows('assessment_controls').concat(rc.data || []);
   closeModal(); toast(blank ? 'Started from scratch: add your own hazards and controls' : `Started from ${v.title} v${v.version}: confirm each control for ${site.name}`);
   location.hash = `#/ra/${a.id}/${blank ? 'details' : 'hazards'}`;
 }
@@ -605,14 +623,14 @@ export async function rtClick(e, b) {
   switch (a) {
     case 'rtNew': return newTemplate(d.k || 'ra');
     case 'rtKind': R.kind = d.v; return window.__render();
-    case 'rtVer': R.ver[route[1]] = d.v === 'work' ? 'work' : +d.v; R.content = ''; return window.__render();
+    case 'rtVer': R.ver[route[1]] = d.v === 'work' ? 'work' : +d.v; R.verSig[route[1]] = JSON.stringify(workSnap(byId('assessments', route[1]))); R.content = ''; return window.__render();
     case 'rtVerContent': R.content = `${route[1]}:${d.v}`; return window.__render();
     case 'rtPublish': {
       const tid = route[1], note = $('#rt-note')?.value.trim() || '';
       b.disabled = true; const { data, error } = await sb.rpc('publish_ra_template', { tid, note: note || null }); b.disabled = false;
       if (error) return toast(niceError(error), true);
       const t = byId('assessments', tid); if (t) Object.assign(t, { published_version: data, status: 'Active', updated_at: nowIso() });
-      await rtLoad(true); R.ver[tid] = data; toast(`Version ${data} published`); return window.__render();
+      await rtLoad(true); R.ver[tid] = data; R.verSig[tid] = JSON.stringify(workSnap(byId('assessments', tid))); toast(`Version ${data} published`); return window.__render();
     }
     case 'rtRetire': {
       const tid = route[1]; if (d.v && !(await confirmBox('Retire this template? No new issues or new site assessments; existing site assessments and their history are kept.', 'Retire'))) return;

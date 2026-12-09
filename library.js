@@ -1,4 +1,4 @@
-// Template library. Two parts:
+// Template library. Three parts (Risk assessment templates live in ratpl.js):
 //  * Job templates (Safetybiz only): versions of the service job forms that engineers pick when starting a job.
 //  * Shop check templates: ready-made Safetybiz documents for health and safety, fire safety and food safety
 // (assessments, checklists, logs, forms, policies and procedures). Separate from the Topic library.
@@ -8,6 +8,7 @@ import { sb, $, esc, fd, today, uid, toast, openModal, closeModal, fetchAll, row
 import { page, ckBody, openPrint } from './food-doc.js';
 import { LOGO } from './pdf.js';
 import { jobsView, jobPage, jobClick, jobsField, jobsCount } from './jobtpl.js';
+import { rtTab } from './ratpl.js';
 
 export const AREAS = ['Health and safety', 'Fire safety', 'Food safety'];
 const KINDS = [['Assessment', 'Assessments'], ['Checklist', 'Checklists'], ['Log', 'Logs and records'], ['Form', 'Forms'], ['Policy', 'Policies'], ['SOP', 'Procedures (SOPs)']];
@@ -35,9 +36,12 @@ const kindTag = (k) => `<span class="tag">${esc({ Assessment: 'Assessment', Chec
 export function libView(r, ctx) {
   CTX = ctx;
   if (!S.loaded) { libLoad().then(() => window.__render()); return '<div class="page"><p class="muted">Loading templates…</p></div>'; }
-  if (!CTX.admin) return shopView();
-  if (r[1] === 'job') return jobPage(r[2], r[3], CTX);
-  const tabs = `<div class="seg" style="margin-bottom:14px"><button class="${S.tab === 'jobs' ? 'on' : ''}" data-act="lbTab" data-v="jobs">Job templates (${jobsCount()})</button><button class="${S.tab === 'shop' ? 'on' : ''}" data-act="lbTab" data-v="shop">Shop check templates (${all().length})</button></div>`;
+  if (CTX.admin && r[1] === 'job') return jobPage(r[2], r[3], CTX);
+  // Tabs: Job templates (Safetybiz only), Risk assessment templates (ratpl.js) and Shop check templates.
+  if (!CTX.admin && S.tab === 'jobs') S.tab = 'shop'; // organisations land on the shop checks, as before
+  const b = (k, l) => `<button class="${S.tab === k ? 'on' : ''}" data-act="lbTab" data-v="${k}">${l}</button>`;
+  const tabs = `<div class="seg" style="margin-bottom:14px">${CTX.admin ? b('jobs', `Job templates (${jobsCount()})`) : ''}${b('ra', 'Risk assessment templates')}${b('shop', `Shop check templates (${all().length})`)}</div>`;
+  if (S.tab === 'ra') return `<div class="page">${tabs}${rtTab()}</div>`;
   return (S.tab === 'jobs' ? jobsView(CTX, S.q) : shopView()).replace('<div class="page">', '<div class="page">' + tabs);
 }
 

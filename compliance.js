@@ -1,5 +1,6 @@
 // Compliance centre: certificates and service records per site. Shared by admins and client managers.
 import { sb, D, $, esc, uid, today, addDays, fd, ft, toast, openModal, closeModal, confirmBox, rows, byId, ins, upd, fetchAll, isOd, ICON } from './core.js';
+import { siteObligations, rtReady, kindTag } from './ratpl.js';
 
 ICON.cert = '<path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13l2 2 4-4"/>';
 const SOON = 30;
@@ -163,11 +164,14 @@ export const raTag = (s) => `<span class="tag ${RA_TAG[s]}">${esc(s)}</span>`;
 export function raCounts(sid) {
   const list = siteRAs(sid), c = { total: list.length, 'In date': 0, 'Review due soon': 0, 'Review overdue': 0, 'Not published': 0, 'No review date': 0, openActs: 0, odActs: 0 };
   list.forEach((a) => { c[raStatus(a)]++; const o = raOpenActs(a.id); c.openActs += o.length; c.odActs += o.filter(isOd).length; });
-  c.attention = c['Review due soon'] + c['Review overdue'] + c['Not published'] + c['No review date'] + c.odActs + (list.length ? 0 : 1);
+  // Required by a template issue: not started (or not applicable asked) and assessments waiting for a template review.
+  const ob = siteObligations(sid);
+  c.reqTodo = ob.filter((o) => ['Not started', 'Not applicable requested'].includes(o.st)).length; c.tplReview = ob.filter((o) => o.st === 'Template updated: review').length;
+  c.attention = c['Review due soon'] + c['Review overdue'] + c['Not published'] + c['No review date'] + c.odActs + c.reqTodo + c.tplReview + (list.length ? 0 : 1);
   return c;
 }
 export function raTotals(siteIds) {
-  const t = { total: 0, 'In date': 0, 'Review due soon': 0, 'Review overdue': 0, 'Not published': 0, 'No review date': 0, openActs: 0, odActs: 0, noRA: 0 };
+  const t = { total: 0, 'In date': 0, 'Review due soon': 0, 'Review overdue': 0, 'Not published': 0, 'No review date': 0, openActs: 0, odActs: 0, reqTodo: 0, tplReview: 0, noRA: 0 };
   siteIds.forEach((sid) => { const c = raCounts(sid); Object.keys(t).forEach((k) => k !== 'noRA' && (t[k] += c[k])); if (!c.total) t.noRA++; });
   return t;
 }
@@ -176,8 +180,10 @@ export const raAttention = (siteIds, limit = 8) => siteIds.flatMap((sid) => site
   .sort((a, b) => a.review_date.localeCompare(b.review_date)).slice(0, limit);
 // One short cell for the overview table: the most urgent thing about this site's risk assessments.
 function raCell(c) {
-  if (!c.total) return '<span class="tag miss">None</span>';
   const bits = [];
+  if (c.reqTodo) bits.push(`<span class="tag bad">${c.reqTodo} required not started</span>`);
+  if (c.tplReview) bits.push(`<span class="tag warn">${c.tplReview} template update${c.tplReview > 1 ? 's' : ''} to review</span>`);
+  if (!c.total) return bits.join(' ') || '<span class="tag miss">None</span>';
   if (c['Review overdue']) bits.push(`<span class="tag bad">${c['Review overdue']} overdue</span>`);
   if (c['Review due soon']) bits.push(`<span class="tag warn">${c['Review due soon']} due soon</span>`);
   if (c['Not published']) bits.push(`<span class="tag miss">${c['Not published']} not published</span>`);
@@ -187,18 +193,36 @@ function raCell(c) {
 }
 function raPanel(sid, ctx) {
   // Builder users (Safetybiz and company admins) create one here; managers go to their Risk assessments page, where the editor lives.
-  const list = siteRAs(sid), cls = `btn sm${list.length ? '' : ' pri'}`;
+  rtReady();
+  const list = siteRAs(sid), ob = siteObligations(sid), cls = `btn sm${list.length ? '' : ' pri'}`;
+  const obBy = new Map(ob.map((o) => [o.template_id, o])), todo = ob.filter((o) => !o.ra);
   const add = ctx.builder ? `<button class="${cls}" data-act="newRA" data-client="${byId('sites', sid)?.client_id || ''}" data-site="${sid}">+ Risk assessment</button>` : `<a class="${cls}" href="#/ras">+ Risk assessment</a>`;
-  const head = `<div class="sect" style="margin-bottom:8px"><div><h3>Risk assessments</h3><p class="hint" style="margin:2px 0 0">Every risk assessment for this site, when it must next be reviewed and its open actions.</p></div>${add}</div>`;
-  if (!list.length) return `<div class="panel" style="margin-bottom:16px;border-left:4px solid var(--vh)">${head}<p style="margin:0"><b>No risk assessment for this site yet.</b> <span class="muted">Every business must assess its risks, and with 5 or more employees the findings must be written down.</span></p></div>`;
-  return `<div class="panel" style="margin-bottom:16px">${head}<div class="tw"><table class="stack"><thead><tr><th>Risk assessment</th><th>Status</th><th>Staff see</th><th>Review by</th><th>Open actions</th><th></th></tr></thead><tbody>${list.map((a) => {
-    const st = raStatus(a), o = raOpenActs(a.id), od = o.filter(isOd).length;
-    return `<tr class="click" data-go="ra/${a.id}/details"><td data-l="Risk assessment"><b>${esc(a.title || 'Untitled')}</b><br><span class="muted">${esc(a.ref || '')}${a.assessment_date ? ' · assessed ' + fd(a.assessment_date) : ''}</span></td>
-    <td data-l="Status">${raTag(st)}</td><td data-l="Staff see">${a.published_version ? 'v' + a.published_version : '—'}</td>
+  const head = `<div class="sect" style="margin-bottom:8px"><div><h3>Risk assessments</h3><p class="hint" style="margin:2px 0 0">Required and own assessments for this site: status, the version staff see and the review date. Open actions are listed separately below.</p></div>${add}</div>`;
+  if (!list.length && !todo.length) return `<div class="panel" style="margin-bottom:16px;border-left:4px solid var(--vh)">${head}<p style="margin:0"><b>No risk assessment for this site yet.</b> <span class="muted">Every business must assess its risks, and with 5 or more employees the findings must be written down.</span></p></div>`;
+  const by = (o) => o ? `${o.t.owner ? 'Organisation' : 'Safetybiz'}${o.issue_ids?.length ? '' : ''}` : '—';
+  const manage = window.__me?.role === 'client_admin' || window.__me?.role === 'admin';
+  const rowsHTML = list.map((a) => {
+    const o = a.template_id ? obBy.get(a.template_id) : null, rev = o && o.st === 'Template updated: review', st = raStatus(a);
+    return `<tr class="click" data-go="ra/${a.id}/details"><td data-l="Risk assessment"><b>${esc(a.title || 'Untitled')}</b> ${a.kind === 'coshh' ? kindTag('coshh') : ''}<br><span class="muted">${esc(a.ref || '')}${a.template_version ? ' · template v' + a.template_version : a.template_id ? ' · from scratch' : ''}${a.assessment_date ? ' · assessed ' + fd(a.assessment_date) : ''}</span></td>
+    <td data-l="Required by">${o ? `<span class="tag req">Required</span> <span class="muted">${by(o)}</span>` : '<span class="muted">Site’s own</span>'}</td>
+    <td data-l="Status">${rev ? `<span class="tag warn">Template updated: review</span>` : raTag(st)}</td><td data-l="Staff see">${a.published_version ? 'v' + a.published_version : '—'}</td>
     <td data-l="Review by" class="${st === 'Review overdue' ? 'od-t' : ''}">${fd(a.review_date)}</td>
-    <td data-l="Open actions">${o.length ? `<a href="#/ra/${a.id}/actions">${o.length}</a>${od ? ` <span class="tag bad">${od} overdue</span>` : ''}` : '0'}</td>
-    <td><a class="btn sm${['Review overdue', 'Review due soon', 'Not published', 'No review date'].includes(st) ? ' pri' : ''}" href="#/ra/${a.id}/${st === 'Not published' ? 'publish' : 'details'}">${st === 'Not published' ? 'Publish' : st.startsWith('Review') || st === 'No review date' ? 'Review' : 'Open'}</a></td></tr>`;
-  }).join('')}</tbody></table></div></div>`;
+    <td>${rev ? `<a class="btn sm pri" href="#/rtrev/${a.id}">Review</a>` : `<a class="btn sm${['Review overdue', 'Review due soon', 'Not published', 'No review date'].includes(st) ? ' pri' : ''}" href="#/ra/${a.id}/${st === 'Not published' ? 'publish' : 'details'}">${st === 'Not published' ? 'Publish' : st.startsWith('Review') || st === 'No review date' ? 'Review' : 'Open'}</a>`}</td></tr>`;
+  }).concat(todo.map((o) => `<tr><td data-l="Risk assessment"><b>${esc(o.t.title)}</b> ${kindTag(o.t.kind)}<br><span class="muted">${o.na ? `“${esc(o.na.reason)}” · ${esc(o.na.requested_name || '')}` : o.due_date ? 'Complete by ' + fd(o.due_date) : 'Not started'}</span></td>
+    <td data-l="Required by"><span class="tag req">Required</span> <span class="muted">${by(o)}</span></td><td data-l="Status"><span class="tag ${o.st === 'Not started' ? 'bad' : o.st === 'Not applicable' ? '' : 'warn'}">${esc(o.st)}</span></td><td data-l="Staff see">—</td><td data-l="Review by" class="${o.due_date && o.due_date < today() ? 'od-t' : ''}">${o.due_date ? 'Due ' + fd(o.due_date) : '—'}</td>
+    <td>${o.st === 'Not applicable requested' && manage ? `<div class="row" style="flex-wrap:nowrap"><button class="btn sm pri" data-act="rtNaDecide" data-id="${o.na.id}" data-v="1">Agree N/A</button><button class="btn sm" data-act="rtNaDecide" data-id="${o.na.id}" data-v="">Decline</button></div>`
+      : o.st === 'Not started' ? `<button class="btn sm pri" data-act="rtStart" data-t="${o.template_id}" data-s="${sid}">Start</button>` : ''}</td></tr>`));
+  return `<div class="panel" style="margin-bottom:16px">${head}<div class="tw"><table class="stack"><thead><tr><th>Risk assessment</th><th>Required by</th><th>Status</th><th>Staff see</th><th>Review by</th><th></th></tr></thead><tbody>${rowsHTML.join('')}</tbody></table></div></div>${actsPanel(sid)}`;
+}
+// Outstanding actions from this site's risk assessments, kept apart from the assessments' status.
+function actsPanel(sid) {
+  const ras = new Map(siteRAs(sid).map((a) => [a.id, a])), list = rows('actions').filter((x) => ras.has(x.assessment_id) && x.status !== 'Done')
+    .sort((a, b) => isOd(b) - isOd(a) || String(a.due_date || '9').localeCompare(String(b.due_date || '9')));
+  if (!list.length) return `<div class="panel" style="margin-bottom:16px"><h3>Outstanding actions</h3><p class="muted" style="margin:6px 0 0">No open actions from this site's risk assessments.</p></div>`;
+  const od = list.filter(isOd).length;
+  return `<div class="panel" style="margin-bottom:16px"><div class="sect" style="margin-bottom:8px"><div><h3>Outstanding actions</h3><p class="hint" style="margin:2px 0 0">Open actions from this site's risk assessments.</p></div><div class="row">${od ? `<span class="tag bad">${od} overdue</span>` : ''}<span class="tag">${list.length} open</span></div></div>
+  <div class="tw"><table class="stack"><thead><tr><th>Action</th><th>From</th><th>Owner</th><th>Due</th><th>Priority</th><th></th></tr></thead><tbody>${list.map((x) => { const a = ras.get(x.assessment_id);
+    return `<tr class="${isOd(x) ? 'od' : ''}"><td data-l="Action">${esc(x.title || 'Untitled action')}</td><td data-l="From">${esc(a.title || 'Risk assessment')}</td><td data-l="Owner">${esc(x.owner || '—')}</td><td data-l="Due" class="${isOd(x) ? 'od-t' : ''}">${fd(x.due_date)}</td><td data-l="Priority"><span class="tag ${['High', 'Urgent'].includes(x.priority) ? 'bad' : ''}">${esc(x.priority)}</span></td><td><a class="btn sm" href="#/ra/${a.id}/actions">Open</a></td></tr>`; }).join('')}</tbody></table></div></div>`;
 }
 
 // ctx: { admin, clientName(id), clientFilter, base } — base is the route prefix, e.g. 'compliance'
@@ -221,7 +245,7 @@ function ccOverview(ctx) {
   return `<div class="page"><div class="sect"><div><h2>Compliance centre</h2><p class="hint">Risk assessments, certificates, surveys and service records for each site, with review and expiry dates. ${docTypes().length} document types are tracked per site.</p></div>
   ${ctx.admin ? '<button class="btn" data-act="ccTypes">Document types</button>' : ''}</div>
   <h3 style="font-size:15px;margin:4px 0 8px">Risk assessments</h3>
-  <div class="stats">${stat(r['In date'], 'In date')}${stat(r['Review due soon'], `Review due in ${SOON} days`, 1)}${stat(r['Review overdue'], 'Review overdue', 1)}${stat(r['Not published'], 'Not published to staff', 1)}${stat(r.noRA, 'Sites with none', 1)}${stat(r.odActs, 'Overdue actions', 1)}</div>
+  <div class="stats">${stat(r['In date'], 'In date')}${stat(r['Review due soon'], `Review due in ${SOON} days`, 1)}${stat(r['Review overdue'], 'Review overdue', 1)}${stat(r['Not published'], 'Not published to staff', 1)}${stat(r.reqTodo, 'Required, not started', 1)}${stat(r.tplReview, 'Template updates to review', 1)}${stat(r.noRA, 'Sites with none', 1)}${stat(r.odActs, 'Overdue actions', 1)}</div>
   <h3 style="font-size:15px;margin:4px 0 8px">Certificates and service records</h3>
   <div class="stats">${stat(t.Valid, 'Valid')}${stat(t['Due soon'], `Due in ${SOON} days`, 1)}${stat(t.Expired, 'Expired', 1)}${stat(t.Missing, 'Missing', 1)}${stat(t['Not applicable'], 'Not applicable')}${stat(low.length, 'Food hygiene 2 or below', 1)}</div>
   ${low.length ? `<div class="panel" style="margin-bottom:16px"><h3 style="font-size:16px;margin-bottom:8px">Food hygiene ratings needing attention</h3>${low.map((s) => `<a class="li" href="#/${ctx.base}/${s.id}">${fhrsChip(s)}<span><b>${esc(siteLabel(s, ctx))}</b><br><span class="muted">Inspected ${fd(s.fhrs.ratingDate)} · ${esc(s.fhrs.authority || '')}</span></span></a>`).join('')}</div>` : ''}
@@ -260,7 +284,7 @@ function ccSite(sid, ctx) {
 // Open defects found on Safetybiz service visits for this site (fire alarm, emergency lighting, extinguishers, PAT, fire risk assessment).
 function defectsPanel(sid) {
   const list = rows('actions').filter((x) => x.site_id === sid && x.service_job_id && x.status !== 'Done').sort((a, b) => String(a.due_date || '9').localeCompare(String(b.due_date || '9')));
-  if (!list.length) return '';
+  if (!list.length) return `<div class="panel" style="margin-bottom:16px"><h3>Outstanding actions</h3><p class="muted" style="margin:6px 0 0">No open actions from this site's risk assessments.</p></div>`;
   const od = (x) => x.due_date && x.due_date < today();
   return `<div class="panel" style="margin-bottom:16px;border-left:4px solid var(--vh)"><h3 style="font-size:16px;margin-bottom:6px">Defects from service visits (${list.length})</h3>${list.map((x) => { const j = byId('service_jobs', x.service_job_id);
     const sv = x.severity || x.priority, hi = ['High', 'Substantial', 'Intolerable', 'Urgent'].includes(sv), mid = ['Medium', 'Moderate'].includes(sv);

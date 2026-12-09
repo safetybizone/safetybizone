@@ -292,13 +292,13 @@ end $$;
 create or replace function public.issue_ra_template(tid uuid, cid uuid, scope text, mode text, brand uuid default null,
   sites uuid[] default '{}', due date default null, note text default null) returns uuid
 language plpgsql security definer set search_path = public as $$
-declare own uuid; id uuid;
+declare own uuid; new_id uuid;
 begin
   if not exists (select 1 from public.assessments where id = tid and is_template) then raise exception 'Template not found'; end if;
   if not exists (select 1 from public.ra_template_versions where template_id = tid and status = 'Published') then raise exception 'Publish the template before issuing it'; end if;
   own := public.tpl_owner(tid);
   if not (public.is_admin()
-          or (public.is_client_admin() and cid = public.my_client_id() and (own = cid or (own is null and public.tpl_issued_to(tid, cid))))) then
+          or (public.is_client_admin() and cid = public.my_client_id() and ((own is not null and own = cid) or (own is null and public.tpl_issued_to(tid, cid))))) then
     raise exception 'Not allowed to issue this template to that organisation';
   end if;
   if own is not null and own <> cid then raise exception 'An organisation''s own template is only issued within that organisation'; end if;
@@ -308,9 +308,9 @@ begin
   end if;
   insert into public.ra_template_issues (template_id, client_id, scope, brand_id, site_ids, mode, due_date, note, issued_by)
   values (tid, cid, scope, case when scope = 'brand' then brand end, case when scope = 'sites' then coalesce(sites, '{}') else '{}' end, mode, due, nullif(trim(coalesce(note, '')), ''), auth.uid())
-  returning ra_template_issues.id into id;
+  returning ra_template_issues.id into new_id;
   perform public.write_log(tid, 'Issued to ' || (select name from public.clients where clients.id = cid) || ' (' || scope || ', ' || mode || ')');
-  return id;
+  return new_id;
 end $$;
 
 create or replace function public.withdraw_ra_issue(iid uuid) returns void
@@ -370,7 +370,7 @@ begin
   if new.is_template or new.template_id is null then return new; end if;
   if tg_op = 'UPDATE' and new.template_id is not distinct from old.template_id and new.site_id is not distinct from old.site_id then return new; end if;
   if not exists (select 1 from public.assessments t where t.id = new.template_id and t.is_template
-                 and (t.client_id = (select client_id from public.sites where id = new.site_id) or exists (select 1 from public.ra_template_issues i cross join lateral public.issue_sites(i) as s(sid)
+                 and (coalesce(t.client_id = (select client_id from public.sites where id = new.site_id), false) or exists (select 1 from public.ra_template_issues i cross join lateral public.issue_sites(i) as s(sid)
                        where i.template_id = t.id and i.withdrawn_at is null and s.sid = new.site_id))) then
     raise exception 'That template isn''t issued to this site';
   end if;
