@@ -504,11 +504,11 @@ function vSite(id, cidNew) {
   <div class="panel"><h3 style="font-size:16px;margin-bottom:8px">Food hygiene rating</h3>${fhrsChip(s)} <a class="btn sm" href="#/compliance/${id}">Manage on the certificates page</a></div>`}</div>`;
 }
 function siteMgrPanel(s) {
-  const ms = siteMgrs(s.id), avail = rows('portal_invites').filter((i) => i.client_id === s.client_id && i.role === 'manager' && !ms.includes(i));
-  return `<div class="panel"><div class="sect"><div><h3>Site managers</h3><p class="hint">Every open site needs at least one manager with a user account. A manager can look after several sites.</p></div></div>
+  const ms = siteMgrs(s.id), avail = rows('portal_invites').filter((i) => i.client_id === s.client_id && ['manager', 'client_admin'].includes(i.role) && !ms.includes(i)).sort((a, b) => (a.role === 'client_admin') - (b.role === 'client_admin'));
+  return `<div class="panel"><div class="sect"><div><h3>Site managers</h3><p class="hint">Every open site needs at least one manager with a user account. A manager can look after several sites. A company administrator, such as the owner, can be the manager too.</p></div></div>
   ${s.status === 'Pending setup' ? '<p style="margin:0 0 10px"><span class="tag warn">Pending setup</span> Appoint a manager to open this site. Its records stay available meanwhile.</p>' : ''}
-  ${ms.map((i) => `<div class="li"><span style="flex:1"><b>${esc(i.full_name || i.email)}</b><br><span class="muted">${esc(i.email)}${joinedEmail(i.email) ? '' : ' · invited, not signed in yet'}</span></span><button class="btn sm ghost" data-act="smDel" data-s="${s.id}" data-i="${i.id}">Remove</button></div>`).join('') || '<p class="muted" style="margin:0">No manager yet.</p>'}
-  <div class="row" style="margin-top:12px">${avail.length ? `<select id="sm-add" style="width:auto;max-width:280px">${avail.map((i) => `<option value="${i.id}">${esc(i.full_name || i.email)}</option>`).join('')}</select><button class="btn sm" data-act="smAdd" data-s="${s.id}">Assign</button>` : ''}${PEOPLE_OK() ? `<button class="btn sm pri" data-act="invite" data-client="${s.client_id}" data-role="manager" data-site="${s.id}">+ New manager</button>` : ''}</div></div>`;
+  ${ms.map((i) => `<div class="li"><span style="flex:1"><b>${esc(i.full_name || i.email)}</b>${i.role === 'client_admin' ? ' <span class="muted">· company administrator</span>' : ''}<br><span class="muted">${esc(i.email)}${joinedEmail(i.email) ? '' : ' · invited, not signed in yet'}</span></span><button class="btn sm ghost" data-act="smDel" data-s="${s.id}" data-i="${i.id}">Remove</button></div>`).join('') || '<p class="muted" style="margin:0">No manager yet.</p>'}
+  <div class="row" style="margin-top:12px">${avail.length ? `<select id="sm-add" style="width:auto;max-width:280px">${avail.map((i) => `<option value="${i.id}">${esc(i.full_name || i.email)}${i.role === 'client_admin' ? ' (company administrator)' : ''}</option>`).join('')}</select><button class="btn sm" data-act="smAdd" data-s="${s.id}">Assign</button>` : ''}${PEOPLE_OK() ? `<button class="btn sm pri" data-act="invite" data-client="${s.client_id}" data-role="manager" data-site="${s.id}">+ New manager</button>` : ''}</div></div>`;
 }
 async function siteSave() {
   const f = S.sf, name = (f.name || '').trim(); if (!name) return toast('Enter the site name', true);
@@ -524,8 +524,16 @@ async function siteSave() {
     for (const b of want.filter((x) => !have.includes(x))) { const r = { site_id: id, brand_id: b }; await queue(() => sb.from('site_brands').insert(r)); rows('site_brands').push(r); }
     const fresh = await fetchAll('sites', '*', (q) => q.eq('id', id)); if (fresh[0]) D.sites = rows('sites').filter((x) => x.id !== id).concat(fresh);
     S.sf = null; toast(f._id === 'new' ? 'Site added' : 'Saved');
-    if (f._id === 'new') location.hash = '#/site/' + id; else window.__render();
+    if (f._id === 'new') { location.hash = '#/site/' + id; notifyNewSite(id); } else window.__render();
   } catch (e) { toast(niceError(e), true); }
+}
+// Tell the organisation's company administrators about a site Safetybiz has just added (edge function notify-new-site).
+async function notifyNewSite(id) {
+  try {
+    const { data, error } = await sb.functions.invoke('notify-new-site', { body: { site_id: id, link: location.origin + location.pathname } });
+    if (error || !data?.ok) return toast('Site added, but the organisation was not emailed: ' + (data?.error || error?.message || 'unknown error'), true);
+    if (data.to?.length) toast('Site added · emailed ' + data.to.join(', '));
+  } catch (e) { toast('Site added, but the organisation was not emailed', true); }
 }
 function inviteModal(clientId, role = 'staff', siteId = '') {
   const sites = liveSites(clientId);
@@ -552,6 +560,8 @@ async function setMgrSites(iid, want) {
   for (const sid of have.filter((x) => !want.includes(x))) { await queue(() => sb.from('site_managers').delete().eq('site_id', sid).eq('invite_id', iid)); D.site_managers = rows('site_managers').filter((m) => !(m.site_id === sid && m.invite_id === iid)); }
   for (const sid of want.filter((x) => !have.includes(x))) { const r = { site_id: sid, invite_id: iid }; await queue(() => sb.from('site_managers').insert(r)); rows('site_managers').push(r); }
   if (touched.length) await refreshSites(touched);
+  // Assigning or removing a manager can change the site's status: keep an open site form in step so Save doesn't undo it.
+  if (S.sf && touched.includes(S.sf._id)) S.sf.status = byId('sites', S.sf._id)?.status || S.sf.status;
 }
 
 // ---------- assessments ----------
@@ -1312,7 +1322,7 @@ export function adminField(el, isChange) {
   if (t === 'portal_invites' && f === 'role') {
     const inv = byId('portal_invites', id);
     if (v === 'manager') { Object.assign(patch, { unit_id: inv.unit_id || null, site_id: null }); setTimeout(() => mgrEditModal(id), 300); }
-    else { patch.unit_id = null; if (inv.role === 'manager') D.site_managers = rows('site_managers').filter((m) => m.invite_id !== id); }
+    else { patch.unit_id = null; if (inv.role === 'manager' || v !== 'client_admin') D.site_managers = rows('site_managers').filter((m) => m.invite_id !== id); }
   }
   if (t === 'portal_invites') { upd(t, id, patch).then(refreshProfiles).then(() => refreshSites(rows('sites').filter((x) => x.client_id === byId('portal_invites', id)?.client_id).map((x) => x.id))).then(() => window.__render()).catch(() => {}); return false; }
   const sendPatch = { ...patch }; delete sendPatch.updated_at;
