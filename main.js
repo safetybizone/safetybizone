@@ -4,18 +4,21 @@ import { loadAdmin, loadMgrEditor, adminView, adminClick, adminField } from './a
 import { loadPortal, portalView, portalClick, portalField } from './portal.js';
 import { fdMount } from './food.js';
 import { libClick, libField } from './library.js';
+import { setRtMe, rtClick, rtIsField, rtOnField } from './ratpl.js';
 
 let me = null, ready = false;
 const builder = () => me.role === 'admin' || me.role === 'client_admin'; // Safetybiz admins and company administrators use the builder
 // Managers use the portal, plus the builder's risk assessment screens (#/ra/...) for their own sites (B2).
 const MGR_ACTS = new Set(['newRA', 'newRASave']);
-const useBuilder = (act) => builder() || (me.role === 'manager' && (route()[0] === 'ra' || MGR_ACTS.has(act)));
+// Template pages, template reviews and the Substance register also use the builder's screens for managers.
+const MGR_ROUTES = new Set(['ra', 'rtpl', 'rtrev', 'subs', 'sub']);
+const useBuilder = (act) => builder() || (me.role === 'manager' && (MGR_ROUTES.has(route()[0]) || MGR_ACTS.has(act)));
 const root = $('#root');
 const route = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
 
 // Managers: the risk assessment editor's data loads the first time they open Risk assessments, so their other pages stay fast.
 let edLoaded = false, edLoading = null;
-const needEditor = () => me && me.role === 'manager' && ['ra', 'ras', 'a'].includes(route()[0]);
+const needEditor = () => me && me.role === 'manager' && ['ra', 'ras', 'a', 'rtpl', 'rtrev', 'subs', 'sub'].includes(route()[0]);
 function render() {
   if (!ready || !me) return;
   if (needEditor() && !edLoaded) {
@@ -134,7 +137,7 @@ async function start(session) {
   me = data || { id: session.user.id, email: session.user.email, role: 'none' };
   if (me.role === 'none') return noAccessView();
   root.innerHTML = '<div class="boot"><img src="logo-light-bg.png" alt="" width="220"><p>Loading your data…</p></div>';
-  edLoaded = false;
+  edLoaded = false; setRtMe(me);
   try { builder() ? await loadAdmin(me) : await loadPortal(me); }
   catch (e) { root.innerHTML = `<div class="boot"><p>Couldn't load data: ${esc(e.message)}</p></div>`; return; }
   ready = true; render();
@@ -153,11 +156,13 @@ document.addEventListener('click', async (e) => {
   if (b.tagName !== 'INPUT') e.preventDefault();
   if (!me) return;
   if (b.dataset.act.startsWith('lb')) return libClick(e, b); // Template library (library.js)
+  if (b.dataset.act.startsWith('rt')) return rtClick(e, b); // Risk assessment templates, COSHH, Substance register (ratpl.js)
   if (useBuilder(b.dataset.act)) await adminClick(e, b); else await portalClick(e, b);
 });
 const onField = (e, isChange) => {
   const el = e.target; if (!me || !el.dataset) return;
   if (el.dataset.lb) { if (!isChange && libField(el)) render(); return; }
+  if (rtIsField(el)) { if (isChange === isText(el) && !el.dataset.rti) return; if (rtOnField(el, isChange)) render(); return; }
   if (!(el.dataset.b || el.dataset.ui || el.dataset.so || el.dataset.au != null || el.dataset.f || el.dataset.st || el.dataset.ax || el.dataset.sj || el.dataset.sf)) return;
   if (isChange === isText(el)) return; // text boxes save on input, others on change
   const re = useBuilder() ? adminField(el, isChange) : portalField(el, isChange);

@@ -6,11 +6,12 @@ import {
 } from './core.js';
 import { assessmentPDF, signOffsPDF, ctlScore, raScore, ctlLabel } from './pdf.js';
 import { photoStrip } from './photos.js';
-import { ccView, ccClick, ccTotals, ccAttention, fhrsChip, fhrsLow, fhrsRefreshStale, isSuper } from './compliance.js';
+import { ccView, ccClick, ccTotals, ccAttention, raTotals, fhrsChip, fhrsLow, fhrsRefreshStale, isSuper } from './compliance.js';
 import { svList, svView, svField, svClick, setSvQuery, FORMS } from './services.js';
 import { blView, blInvoiceView, blClick, canBill, billingCounts, loadBilling } from './billing.js';
 import { fdView, fdClick, foodCounts, loadFood } from './food.js';
 import { libView, libCount, libLoad } from './library.js';
+import { tplTabs, tplHead, tTplDetails, tVersions, tIssued, tTplSites, rtRequiredPanel, rtReviewView, rtTemplateView, rtSubsView, rtSubView, raTplBanner, raTplMeta, ctlSrc, raUnconfirmed, coshhBlock, coshhAddModal, raTplInfo, kindTag } from './ratpl.js';
 
 const S = { me: null, asCo: null, sel: new Set(), ccClient: '', q: '', fClient: '', fStatus: '', af: 'open', draft: null, logs: {}, sigs: {}, hq: '', hcat: '', cq: '', so: {}, tq: '', tsec: '', hzOpen: {}, hzProb: false, msigs: {}, sf: null, showStruct: {}, showArch: {}, chPick: null, lePick: null };
 let route = [];
@@ -95,7 +96,7 @@ async function chPick(ctx, num, btn) {
 function orgDeleteModal(cid) {
   const c = byId('clients', cid); if (!c || !SUPER() || !c.is_test) return;
   const k = (t) => rows(t).filter((r) => r.client_id === cid).length, pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  const sites = clientSites(cid), raIds = new Set(rows('assessments').filter((a) => a.client_id === cid).map((a) => a.id));
+  const sites = clientSites(cid), raIds = new Set(rows('assessments').filter((a) => a.client_id === cid && !a.is_template).map((a) => a.id));
   const acts = rows('actions').filter((x) => raIds.has(x.assessment_id) || sites.some((st) => st.id === x.site_id)).length;
   const files = rows('site_documents').filter((x) => x.client_id === cid && x.file_path).length;
   openModal(`<h3>Delete test organisation ${esc(c.name)}?</h3><p>These records are removed permanently and cannot be recovered:</p>
@@ -212,7 +213,7 @@ const raAcks = (aid) => rows('acknowledgements').filter((x) => x.assessment_id =
 // Published or signed assessments keep their organisation and site (also enforced by the database).
 const raLocked = (a) => a.published_version > 0 || rows('published_assessments').some((p) => p.assessment_id === a.id) || rows('acknowledgements').some((k) => k.assessment_id === a.id);
 const raPubs = (aid) => rows('published_assessments').filter((x) => x.assessment_id === aid).sort((a, b) => b.version - a.version);
-const live = () => rows('assessments').filter((a) => a.status !== 'Archived');
+const live = () => rows('assessments').filter((a) => a.status !== 'Archived' && !a.is_template);
 const person = (id) => { const p = byId('profiles', id); return p ? p.full_name || p.email : id ? 'Someone' : 'System'; };
 const newRef = () => 'RA-' + today().replace(/-/g, '').slice(2) + '-' + uid().replace(/-/g, '').slice(0, 5).toUpperCase();
 const ratingLine = (a) => `${chip(scoreOf(a, 'res'), true)}<div class="muted" style="font-size:12px">with ${raCtl(a.id).length} controls</div>`;
@@ -286,11 +287,12 @@ export function adminView(r) {
     { k: 'dash', href: '', icon: 'dash', label: 'Dashboard' },
     { k: 'clients', href: 'clients', icon: 'clients', label: 'Organisations', c: rows('clients').length },
     { k: 'ras', href: 'ras', icon: 'ra', label: 'Risk assessments', c: live().length },
-    { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre', c: (() => { const t = ccTotals(rows('sites').filter(isOpen).map((x) => x.id)); return t.Expired + t['Due soon'] || ''; })() },
+    { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre', c: (() => { const ids = rows('sites').filter(isOpen).map((x) => x.id), t = ccTotals(ids), r = raTotals(ids); return t.Expired + t['Due soon'] + r['Review overdue'] + r['Review due soon'] || ''; })() },
     { k: 'services', href: 'services', icon: 'svc', label: 'Service jobs', c: rows('service_jobs').filter((j) => j.status === 'Draft').length || '' },
     { k: 'food', href: 'food', icon: 'food', label: 'Food safety plans', c: foodCounts().awaiting || '' },
     { k: 'topics', href: 'topics', icon: 'lib', label: 'Topic library', c: rows('topic_library').filter((t) => t.active).length },
     { k: 'templates', href: 'templates', icon: 'tpl', label: 'Template library', c: libCount() },
+    { k: 'subs', href: 'subs', icon: 'flask', label: 'Substance register' },
     { k: 'hazards', href: 'hazards', icon: 'hz', label: 'Hazard register' },
     { k: 'controls', href: 'controls', icon: 'ctl', label: 'Control register' },
     { k: 'actions', href: 'actions', icon: 'acts', label: 'Actions', c: open },
@@ -303,11 +305,11 @@ export function adminView(r) {
   if (MGR()) {
     // Managers keep their own menu (portal.js); only the risk assessment screens come from here.
     nav.splice(0, nav.length, { k: 'home', href: '', icon: 'dash', label: 'Dashboard' }, { k: 'sites', href: 'sites', icon: 'site', label: 'Assigned sites' }, { k: 'ras', href: 'ras', icon: 'ra', label: 'Risk assessments' },
-      { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre' }, { k: 'templates', href: 'templates', icon: 'tpl', label: 'Template library' }, { k: 'actions', href: 'actions', icon: 'acts', label: 'Actions' }, { k: 'staff', href: 'staff', icon: 'team', label: 'People' }, { k: 'records', href: 'records', icon: 'sign', label: 'Sign-offs' });
+      { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre' }, { k: 'templates', href: 'templates', icon: 'tpl', label: 'Template library' }, { k: 'subs', href: 'subs', icon: 'flask', label: 'Substance register' }, { k: 'actions', href: 'actions', icon: 'acts', label: 'Actions' }, { k: 'staff', href: 'staff', icon: 'team', label: 'People' }, { k: 'records', href: 'records', icon: 'sign', label: 'Sign-offs' });
   } else if (CO()) {
     // Company administrators: Dashboard, Sites, Risk assessments, Compliance centre, Actions, People, Sign-offs, Settings.
     const by = Object.fromEntries(nav.map((n) => [n.k, n])), pend = pendingSites(myCo()).length;
-    nav.splice(0, nav.length, by.dash, { k: 'sites', href: 'sites', icon: 'site', label: 'Sites', c: pend ? pend + ' pending' : '' }, by.ras, by.compliance, { ...by.food, label: 'Food safety' }, by.templates, by.actions,
+    nav.splice(0, nav.length, by.dash, { k: 'sites', href: 'sites', icon: 'site', label: 'Sites', c: pend ? pend + ' pending' : '' }, by.ras, by.compliance, { ...by.food, label: 'Food safety' }, by.templates, by.subs, by.actions,
       { k: 'people', href: 'people', icon: 'team', label: 'People' }, by.signoffs, { k: 'settings', href: 'settings', icon: 'gear', label: 'Settings' });
   }
   let active = 'dash', title = 'Dashboard', body;
@@ -318,8 +320,8 @@ export function adminView(r) {
   else if (p0 === 'client') { active = 'clients'; title = 'Organisation'; body = vClient(p1, p2); }
   else if (p0 === 'site') { active = CO() ? 'sites' : 'clients'; title = 'Site'; body = vSite(p1, p2); }
   else if (p0 === 'ras') { active = 'ras'; title = 'Risk assessments'; body = vRAs(); }
-  else if (p0 === 'ra') { active = 'ras'; title = 'Risk assessment'; body = vRA(p1, p2 || 'details'); }
-  else if (p0 === 'compliance') { active = 'compliance'; title = 'Compliance centre'; body = ccView(r, CO() ? { admin: false, base: 'compliance', siteDetails: true } : { admin: true, base: 'compliance', clientName: cName, clientFilter: S.ccClient, siteDetails: true }); }
+  else if (p0 === 'ra') { const tp = byId('assessments', p1)?.is_template; active = tp ? 'templates' : 'ras'; title = tp ? 'Template library' : 'Risk assessment'; body = vRA(p1, p2 || 'details'); }
+  else if (p0 === 'compliance') { active = 'compliance'; title = 'Compliance centre'; body = ccView(r, CO() ? { admin: false, base: 'compliance', siteDetails: true, builder: true } : { admin: true, base: 'compliance', clientName: cName, clientFilter: S.ccClient, siteDetails: true, builder: true }); }
   else if (p0 === 'services' && !CO()) { active = 'services'; title = 'Service jobs'; body = svList(); }
   else if (p0 === 'service') { active = CO() ? 'compliance' : 'services'; title = 'Service job'; body = svView(p1);
     // Superadmin only: delete an issued certificate (with a reason; see compliance.js). The button sits beside "Certificate PDF".
@@ -327,6 +329,10 @@ export function adminView(r) {
   else if (p0 === 'food' && !MGR()) { active = 'food'; title = CO() ? 'Food safety' : 'Food safety plans'; body = fdView(r, { admin: !CO(), co: CO() ? myCo() : null }); }
   else if (p0 === 'billing' && BILL()) { active = 'billing'; title = 'Billing'; body = blView(p1); }
   else if (p0 === 'invoice' && BILL()) { active = 'billing'; title = 'Billing'; body = blInvoiceView(p1); }
+  else if (p0 === 'rtpl') { active = 'templates'; title = 'Template library'; body = rtTemplateView(p1, p2 || 'content'); }
+  else if (p0 === 'rtrev') { active = 'ras'; title = 'Risk assessment'; body = rtReviewView(p1); }
+  else if (p0 === 'subs') { active = 'subs'; title = 'Substance register'; body = rtSubsView(); }
+  else if (p0 === 'sub') { active = 'subs'; title = 'Substance register'; body = rtSubView(p1); }
   else if (p0 === 'templates') { active = 'templates'; title = 'Template library'; body = libView(r, { super: SUPER(), admin: !CO(), org: CO() ? byId('clients', myCo())?.name || '' : '', site: '', sectors: SECTORS() }); }
   else if (p0 === 'topics') { active = 'topics'; title = 'Topic library'; body = vTopics(); }
   else if (p0 === 'hazards') { active = 'hazards'; title = 'Hazard register'; body = vHazReg(); }
@@ -370,7 +376,7 @@ function vClients() {
   const cs = [...rows('clients')].sort((a, b) => a.name.localeCompare(b.name));
   return `<div class="page"><div class="sect"><h2>Organisations</h2><button class="btn pri" data-act="onboard">+ Add organisation</button></div>
   ${cs.length ? `<div class="tw"><table class="stack"><thead><tr><th>Organisation</th><th>Sites</th><th>Legal entities</th><th>Risk assessments</th><th>Portal users</th><th>Open actions</th></tr></thead><tbody>${cs.map((c) => {
-    const ras = rows('assessments').filter((a) => a.client_id === c.id);
+    const ras = rows('assessments').filter((a) => a.client_id === c.id && !a.is_template);
     return `<tr class="click" data-go="client/${c.id}"><td data-l="Organisation"><b>${esc(c.name)}</b>${c.is_test ? ' <span class="tag warn">Test</span>' : ''}<br><span class="muted">${esc(c.contact_name || '')}</span></td><td data-l="Sites">${liveSites(c.id).length}</td><td data-l="Legal entities">${entities(c.id).map((e) => esc(e.name)).join(', ') || '—'}</td><td data-l="Risk assessments">${ras.length}</td><td data-l="Portal users">${rows('portal_invites').filter((i) => i.client_id === c.id).length}</td><td data-l="Open actions">${rows('actions').filter((x) => x.status !== 'Done' && actClient(x) === c.id).length}</td></tr>`;
   }).join('')}</tbody></table></div>` : empty('No organisations yet', 'Add an organisation with its legal entity, sites and company administrator.', '<button class="btn pri" data-act="onboard">+ Add organisation</button>')}</div>`;
 }
@@ -434,7 +440,7 @@ function vClient(id, tab = 'overview') {
 }
 function orgOverview(id) {
   const c = byId('clients', id), all = clientSites(id), live = all.filter(isOpen), ids = live.map((x) => x.id), cc = ccTotals(ids);
-  const ras = rows('assessments').filter((a) => a.client_id === id), acts = rows('actions').filter((x) => x.status !== 'Done' && actClient(x) === id);
+  const ras = rows('assessments').filter((a) => a.client_id === id && !a.is_template), acts = rows('actions').filter((x) => x.status !== 'Done' && actClient(x) === id);
   const tile = (n, l, href, al) => `<a class="stat${al && n ? ' alert' : ''}" href="${href}" style="text-decoration:none;color:inherit"><span>${l}</span><b>${n}</b></a>`;
   return `${pendingNote(id)}<div class="stats">${tile(live.length, 'Sites', `#/client/${id}/sites`)}${tile(pendingSites(id).length, 'Pending setup', `#/client/${id}/sites`, 1)}${tile(entities(id).length, 'Legal entities', `#/client/${id}/entities`)}${tile(rows('portal_invites').filter((i) => i.client_id === id).length, 'People', `#/client/${id}/people`)}${tile(ras.filter((a) => !a.is_master).length, 'Risk assessments', '#/ras')}${tile(cc.Expired, 'Certificates expired', '#/compliance', 1)}${tile(cc['Due soon'], 'Certificates due in 30 days', '#/compliance', 1)}${tile(acts.length, 'Open actions', '#/actions')}</div>
   <div class="panel"><h3 style="font-size:16px;margin-bottom:8px">Main contact</h3><p style="margin:0">${esc(c.contact_name || '—')}${c.contact_email ? ' · ' + esc(c.contact_email) : ''}${c.phone ? ' · ' + esc(c.phone) : ''}</p>${c.address ? `<p class="muted" style="margin:6px 0 0">${esc(c.address)}</p>` : ''}<p class="hint" style="margin:8px 0 0">Edit under <a href="#/client/${id}/settings">Settings</a>.</p></div>
@@ -565,9 +571,9 @@ function raTable(list) {
 }
 function vRAs() {
   const q = S.q.toLowerCase();
-  const list = [...rows('assessments')].filter((a) => (!S.fClient || a.client_id === S.fClient) && (!S.fStatus || a.status === S.fStatus) && (!q || [a.title, a.ref, cName(a.client_id), sName(a.site_id)].join(' ').toLowerCase().includes(q)))
+  const list = [...rows('assessments')].filter((a) => !a.is_template && (!S.fClient || a.client_id === S.fClient) && (!S.fStatus || a.status === S.fStatus) && (!q || [a.title, a.ref, cName(a.client_id), sName(a.site_id)].join(' ').toLowerCase().includes(q)))
     .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
-  return `<div class="page"><div class="panel" style="margin-bottom:16px"><div class="row"><input id="ras-q" type="search" placeholder="Search by name, ref, client or site…" value="${esc(S.q)}" data-ui="q" style="max-width:340px">
+  return `<div class="page">${CO() && !S.asCo ? rtRequiredPanel() : ''}<div class="panel" style="margin-bottom:16px"><div class="row"><input id="ras-q" type="search" placeholder="Search by name, ref, client or site…" value="${esc(S.q)}" data-ui="q" style="max-width:340px">
   ${CO() ? '' : `<select id="ras-c" data-ui="fClient" style="width:auto"><option value="">All clients</option>${rows('clients').map((c) => `<option value="${c.id}"${S.fClient === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`}
   <select id="ras-s" data-ui="fStatus" style="width:auto"><option value="">All statuses</option>${STATUSES.map((s) => `<option${S.fStatus === s ? ' selected' : ''}>${s}</option>`).join('')}</select>
   <button class="btn pri sp" data-act="newRA">+ Create risk assessment</button></div></div>
@@ -585,7 +591,7 @@ function topicOptions(sel, bt) {
   const sug = bt?.sector && g[bt.sector] ? og(`★ Suggested for ${bt.name}`, g[bt.sector]) : '';
   return sug + Object.keys(g).sort().filter((x) => !sug || x !== bt.sector).map((x) => og(`Topic library — ${x}`, g[x])).join('');
 }
-function newRAModal(clientId, topicId) {
+function newRAModal(clientId, topicId, siteId) {
   if (!rows('clients').length) return onboardModal();
   const cid = clientId || rows('clients')[0].id;
   openModal(`<h3>Create risk assessment</h3><div class="g2"><label class="full">Name<input id="nr-t" placeholder="e.g. In house maintenance"></label>
@@ -595,11 +601,12 @@ function newRAModal(clientId, topicId) {
   <p class="hint" id="nr-hint"></p>
   <div class="ft"><button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="newRASave">Create</button></div>`);
   const fromOpts = () => { const cur = $('#nr-from').value || (topicId ? 't:' + topicId : ''), bt = siteType($('#nr-s').value);
-    $('#nr-from').innerHTML = `<option value="">A blank assessment</option>${topicOptions(cur.startsWith('t:') ? cur.slice(2) : '', bt)}<optgroup label="Copy an existing assessment">${[...rows('assessments')].sort((a, b) => (a.title || '').localeCompare(b.title || '')).map((a) => `<option value="a:${a.id}"${cur === 'a:' + a.id ? ' selected' : ''}>${esc(a.title || 'Untitled')} (${esc(cName(a.client_id))} · ${esc(raWhere(a))})</option>`).join('')}</optgroup>`;
+    $('#nr-from').innerHTML = `<option value="">A blank assessment</option>${topicOptions(cur.startsWith('t:') ? cur.slice(2) : '', bt)}<optgroup label="Copy an existing assessment">${[...rows('assessments')].filter((a) => !a.is_template).sort((a, b) => (a.title || '').localeCompare(b.title || '')).map((a) => `<option value="a:${a.id}"${cur === 'a:' + a.id ? ' selected' : ''}>${esc(a.title || 'Untitled')} (${esc(cName(a.client_id))} · ${esc(raWhere(a))})</option>`).join('')}</optgroup>`;
     $('#nr-hint').innerHTML = `${bt?.sector ? `Topics for <b>${esc(bt.name)}</b> are suggested first. ` : ''}A topic brings in its description, people exposed, hazards, controls and ratings for you to review and adjust. Copying an assessment does the same, without actions, audits or sign-offs.`; };
   fromOpts();
   $('#nr-from').onchange = (e) => { const v = e.target.value; if (!$('#nr-t').value.trim() && v.startsWith('t:')) $('#nr-t').value = byId('topic_library', v.slice(2))?.title || ''; };
   if (topicId) $('#nr-t').value = byId('topic_library', topicId)?.title || '';
+  if (siteId && $('#nr-s').querySelector(`option[value="${siteId}"]`)) { $('#nr-s').value = siteId; fromOpts(); }
   $('#nr-c').onchange = (e) => { $('#nr-s').innerHTML = siteOrBrandOpts(e.target.value); fromOpts(); };
   $('#nr-s').onchange = fromOpts;
 }
@@ -637,6 +644,7 @@ async function newRASave() {
 
 function vRA(id, tab) {
   const a = byId('assessments', id); if (!a) return `<div class="page">${empty('Risk assessment not found', '')}</div>`;
+  if (a.is_template) return vTpl(a, tab);
   const tabs = a.is_master
     ? (CO() ? [['mview', 'Master (managed by Safetybiz)'], ['brandsites', 'Sites using it', copiesOf(id).length]]
       : [['details', 'Details'], ['hazards', 'Hazards and controls', raHz(id).length], ['rating', 'Overall rating'], ['summary', 'Summary and approval'], ['brandsites', 'Sites using it', copiesOf(id).length], ['history', 'History']])
@@ -645,8 +653,19 @@ function vRA(id, tab) {
   if (a.is_master && ['actions', 'audits', 'publish'].includes(tab)) tab = 'brandsites';
   if (a.is_master && CO() && tab !== 'brandsites') tab = 'mview';
   const fn = { details: tDetails, hazards: tHazards, controls: tHazards, rating: tRating, summary: tSummary, actions: tActions, audits: tAudits, publish: tPublish, history: tHistory, brandsites: tBrandSites, mview: tMasterView }[tab] || tDetails;
+  if (a.kind === 'coshh') tabs[1][1] = 'Substances and controls';
   return `<div class="head"><div class="row"><a class="btn sm ghost" href="#/ras">← Risk assessments</a><div class="row sp"><button class="btn sm" data-act="pdf" data-id="${id}">Export PDF</button><button class="btn sm" data-act="dupRA" data-id="${id}">Copy to other sites</button>${(a.is_master && CO()) || (MGR() && a.published_version) ? '' : `<button class="btn sm dng" data-act="delRA" data-id="${id}">Delete</button>`}</div></div>
-  <h2>${esc(a.title || 'Untitled risk assessment')}</h2><div class="meta"><b style="color:var(--ink)">${esc(a.ref)}</b><span>${esc(cName(a.client_id))} · ${esc(raWhere(a))}</span>${a.is_master ? '<span class="tag k-brand">Brand master</span>' : statusTag(a.status) + pubTag(a)}${a.master_id && byId('assessments', a.master_id) ? `<a class="tag" href="#/ra/${a.master_id}/brandsites">From brand master</a>` : ''}${(() => { const k = raK(a); return `<span>Flagged <b style="color:${k.f ? 'var(--vh)' : 'var(--ink)'}">${k.f}</b></span><span>Actions <b style="color:var(--ink)">${raActs(a.id).filter((x) => x.status !== 'Done').length}</b></span>`; })()}${a.is_master ? '' : signChip(a)}<span>Renewal <b class="${a.review_date && a.review_date < today() ? 'od-t' : ''}">${fd(a.review_date)}</b></span></div>
+  <h2>${esc(a.title || 'Untitled risk assessment')}</h2><div class="meta"><b style="color:var(--ink)">${esc(a.ref)}</b><span>${esc(cName(a.client_id))} · ${esc(raWhere(a))}</span>${a.is_master ? '<span class="tag k-brand">Brand master</span>' : statusTag(a.status) + pubTag(a)}${a.master_id && byId('assessments', a.master_id) ? `<a class="tag" href="#/ra/${a.master_id}/brandsites">From brand master</a>` : ''}${raTplMeta(a)}${(() => { const k = raK(a); return `<span>Flagged <b style="color:${k.f ? 'var(--vh)' : 'var(--ink)'}">${k.f}</b></span><span>Actions <b style="color:var(--ink)">${raActs(a.id).filter((x) => x.status !== 'Done').length}</b></span>`; })()}${a.is_master ? '' : signChip(a)}<span>Renewal <b class="${a.review_date && a.review_date < today() ? 'od-t' : ''}">${fd(a.review_date)}</b></span></div>
+  <nav class="tabs">${tabs.map(([k, l, n]) => `<a href="#/ra/${id}/${k}" class="${tab === k ? 'on' : ''}">${l}${n != null ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</nav></div><div class="page">${raTplBanner(a)}${fn(a)}</div>`;
+}
+// A template's working copy: the same editor, with Versions, Issued to and Site assessments instead of publishing to staff.
+function vTpl(a, tab) {
+  const tabs = tplTabs(a), id = a.id, ro = CO() && a.client_id !== myCo();
+  if (tab === 'controls') tab = 'hazards';
+  if (!tabs.some(([k]) => k === tab)) tab = 'details';
+  const fn = { details: tTplDetails, hazards: tHazards, rating: tRating, versions: tVersions, issued: tIssued, sites: tTplSites, history: tHistory }[tab];
+  return `<div class="head"><div class="row"><a class="btn sm ghost" href="#/templates">← Template library</a><div class="row sp">${!a.published_version && !ro ? `<button class="btn sm dng" data-act="delRA" data-id="${id}">Delete draft</button>` : ''}<a class="btn sm pri" href="#/ra/${id}/versions">Publish…</a></div></div>
+  <h2>${esc(a.title || 'Untitled template')}</h2><div class="meta">${tplHead(a)}</div>
   <nav class="tabs">${tabs.map(([k, l, n]) => `<a href="#/ra/${id}/${k}" class="${tab === k ? 'on' : ''}">${l}${n != null ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</nav></div><div class="page">${fn(a)}</div>`;
 }
 function tDetails(a) {
@@ -668,8 +687,9 @@ const raK = (a) => raScore(raHz(a.id).map((h) => ({ controls: hzCtl(a.id, h.id) 
 // How a hazard stands: no controls / controls not in place (red), not rated (amber), or fine.
 function hzState(a, h) {
   const cs = hzCtl(a.id, h.id), k = ctlScore(cs), rs = (h.risk_l || 0) * (h.risk_s || 0);
-  const why = !cs.length ? 'No controls' : k.f ? `${k.f} not in place` : !rs ? 'Not rated' : '';
-  return { cs, k, rs, why, cls: !cs.length || k.f ? 'bad' : !rs ? 'warn' : 'ok' };
+  const uc = cs.filter((c) => c.tpl_item_id && !c.confirmed).length;
+  const why = !cs.length ? 'No controls' : k.f ? `${k.f} not in place` : uc ? `${uc} to confirm` : !rs ? 'Not rated' : '';
+  return { cs, k, rs, why, cls: !cs.length || k.f ? 'bad' : uc || !rs ? 'warn' : 'ok' };
 }
 const hzOpenSet = (a, hz) => (S.hzOpen[a.id] ||= new Set(hz.length <= 4 ? hz.map((h) => h.id) : []));
 function suggestedFor(a, h) {
@@ -679,8 +699,8 @@ function suggestedFor(a, h) {
 }
 function ctlRow(a, c) {
   const act = rows('actions').find((x) => x.assessment_control_id === c.id);
-  return `<div class="cbox"><div class="ctl">${sel(`assessment_controls|${c.id}|type`, c.type, CTYPES, '')}<input id="c-${c.id}-t" data-b="assessment_controls|${c.id}|title" value="${esc(c.title)}" placeholder="Control measure" aria-label="Control measure">${sel(`assessment_controls|${c.id}|state`, c.state, [['In place', 'Yes — in place'], ['Planned', 'No — not in place'], ['N/A', 'N/A']], '')}
-  ${act ? `<a class="linked" href="#/ra/${a.id}/actions">✓ Action ${act.status === 'Done' ? 'done' : act.status.toLowerCase()}</a>` : c.state === 'Planned' ? `<button class="btn sm" data-act="ctlAct" data-id="${c.id}">Create action</button>` : '<span></span>'}<button class="btn sm ghost" data-act="delCtl" data-id="${c.id}" aria-label="Remove control">✕</button></div>
+  return `<div class="cbox${c.tpl_item_id && !c.confirmed ? ' uc' : ''}">${ctlSrc(c)}<div class="ctl">${sel(`assessment_controls|${c.id}|type`, c.type, CTYPES, '')}<input id="c-${c.id}-t" data-b="assessment_controls|${c.id}|title" value="${esc(c.title)}" placeholder="Control measure" aria-label="Control measure">${a.is_template ? '<span></span><span></span>' : sel(`assessment_controls|${c.id}|state`, c.state, [['In place', 'Yes — in place'], ['Planned', 'No — not in place'], ['N/A', 'N/A']], '')}
+  ${a.is_template ? '' : act ? `<a class="linked" href="#/ra/${a.id}/actions">✓ Action ${act.status === 'Done' ? 'done' : act.status.toLowerCase()}</a>` : c.state === 'Planned' ? `<button class="btn sm" data-act="ctlAct" data-id="${c.id}">Create action</button>` : '<span></span>'}<button class="btn sm ghost" data-act="delCtl" data-id="${c.id}" aria-label="Remove control">✕</button></div>
   <textarea id="c-${c.id}-d" data-b="assessment_controls|${c.id}|description" placeholder="Description (optional)" style="min-height:48px">${esc(c.description)}</textarea>
   <div style="margin-top:6px">${photoStrip('assessment_controls', c, false)}</div></div>`;
 }
@@ -709,11 +729,14 @@ function hzCard(a, h, i) {
   const open = hzOpenSet(a, raHz(a.id)).has(h.id), st = hzState(a, h), acts = raActs(a.id).filter((x) => x.assessment_hazard_id === h.id && x.status !== 'Done').length;
   const nph = st.cs.reduce((n, c) => n + (c.photos || []).length, 0);
   return `<div class="hz${open ? '' : ' shut'}" id="hz-${h.id}"><div class="hzh"><button class="hn hnb" data-act="hzTog" data-h="${h.id}" aria-expanded="${open}" aria-label="${open ? 'Collapse' : 'Expand'} hazard ${i + 1}">${open ? '▾' : '▸'} ${i + 1}</button><input class="t" id="h-${h.id}-t" data-b="assessment_hazards|${h.id}|title" value="${esc(h.title)}" placeholder="Hazard, e.g. Fire" aria-label="Hazard">${sel(`assessment_hazards|${h.id}|category`, h.category, CATS, '')}<button class="btn sm ghost" data-act="delHz" data-id="${h.id}">Remove</button></div>
-  ${open ? `<div style="margin-top:10px">${area(`assessment_hazards|${h.id}|description`, h.description, 'Description')}</div>${ctlBlock(a, h)}${hzMeta(a, h)}`
+  ${open ? `${a.kind === 'coshh' ? coshhBlock(a, h) : ''}<div style="margin-top:10px">${area(`assessment_hazards|${h.id}|description`, h.description, a.kind === 'coshh' ? 'Notes (storage, first aid, spills, disposal)' : 'Description')}</div>${ctlBlock(a, h)}${a.is_template ? '' : hzMeta(a, h)}`
     : `<div class="hzsum" data-act="hzTog" data-h="${h.id}">${st.why ? `<span class="tag ${st.cls === 'bad' ? 'bad' : 'warn'}">${esc(st.why)}</span>` : '<span class="tag ok">Complete</span>'}<span class="muted">${st.cs.length ? `${st.k.y} of ${st.k.n} controls in place` : 'No controls yet'}</span>${st.rs ? chip(st.rs, true) : ''}${acts ? `<span class="muted">· ${acts} open action${acts > 1 ? 's' : ''}</span>` : ''}${nph ? `<span class="muted">· ${nph} photo${nph > 1 ? 's' : ''}</span>` : ''}<span class="muted" style="margin-left:auto">Show</span></div>`}</div>`;
 }
 function tHazards(a) {
   const hz = raHz(a.id), gen = raCtl(a.id).filter((c) => !c.assessment_hazard_id || !hz.some((h) => h.id === c.assessment_hazard_id));
+  if (a.kind === 'coshh') return `<div class="sect"><div><h2>Substances and controls</h2><p class="hint">One section per substance: link the exact product from the Substance register, how it is used and who is exposed, then the controls.${a.is_template ? ' Sites confirm each control for their own premises.' : ''}</p></div><div class="row"><button class="btn pri" data-act="rtSubAddOpen">+ Add substance</button></div></div>
+  ${hz.length > 1 ? hzIndex(a, hz) : ''}${hz.map((h, i) => hzCard(a, h, i)).join('') || empty('No substances yet', 'Add each hazardous product used for this task or area.', '<button class="btn pri" data-act="rtSubAddOpen">+ Add substance</button>')}
+  ${gen.length ? `<div class="hz"><div class="hzh" style="grid-template-columns:auto minmax(0,1fr)"><span class="hn">+</span><b style="font-size:16px">General controls</b></div>${ctlBlock(a, null)}</div>` : hz.length ? '<p class="hint"><a href="#" data-act="ctlNew" data-h="">+ Add a general control</a> that applies to every substance.</p>' : ''}`;
   return `<div class="sect"><div><h2>Hazards and controls</h2><p class="hint">Pick the hazards for this activity, then choose or create the controls for each one.</p></div><div class="row"><button class="btn" data-act="hzCustom">+ Custom hazard</button><button class="btn pri" data-act="hzPick">+ Add hazards from register</button></div></div>
   ${hz.length > 1 ? hzIndex(a, hz) : ''}
   ${hz.length ? hz.map((h, i) => [h, i]).filter(([h]) => !S.hzProb || hzState(a, h).why).map(([h, i]) => hzCard(a, h, i)).join('') + (S.hzProb && !hz.some((h) => hzState(a, h).why) ? '<p class="muted">Every hazard has its controls in place and a risk score. <a href="#" data-act="hzProb">Show all hazards</a></p>' : '')
@@ -967,7 +990,7 @@ function filteredAcks() {
 }
 function vSignoffs() {
   const f = S.so, list = filteredAcks(), sigs = Object.assign({}, ...Object.values(S.sigs));
-  const ras = rows('assessments').filter((a) => !f.c || a.client_id === f.c);
+  const ras = rows('assessments').filter((a) => !a.is_template && (!f.c || a.client_id === f.c));
   return `<div class="page"><div class="panel" style="margin-bottom:16px"><div class="row">
   <select id="so-c" data-so="c" style="width:auto"><option value="">All clients</option>${rows('clients').map((c) => `<option value="${c.id}"${f.c === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
   <select id="so-s" data-so="s" style="width:auto"><option value="">All sites</option>${rows('sites').filter((s) => !f.c || s.client_id === f.c).map((s) => `<option value="${s.id}"${f.s === s.id ? ' selected' : ''}>${esc(s.name)}${f.c ? '' : ' · ' + esc(cName(s.client_id))}</option>`).join('')}</select>
@@ -1142,7 +1165,7 @@ export async function adminClick(e, b) {
       await refreshProfiles(); window.__render(); await sendInvite(row.id); return;
     }
     case 'delInvite': if (await confirmBox('Remove this person\'s portal access? Their past sign-offs are kept.', 'Remove access')) { await del('portal_invites', d.id).catch(() => {}); await refreshProfiles(); window.__render(); } return;
-    case 'newRA': return newRAModal(d.client, d.topic);
+    case 'newRA': return newRAModal(d.client, d.topic, d.site);
     case 'tEdit': return topicModal(d.id);
     case 'btEdit': return btModal();
     case 'btAdd': { const n = ($('#bt-new')?.value || '').trim(); if (!n) return toast('Type the business type', true);
@@ -1216,6 +1239,8 @@ export async function adminClick(e, b) {
     }
     case 'publish': {
       const note = $('#pub-note').value.trim();
+      if (raUnconfirmed(a.id)) return toast(`Confirm the ${raUnconfirmed(a.id)} template control(s) first (Hazards and controls)`, true);
+      if (raTplInfo(a)?.behind && !(await confirmBox('A newer template version is waiting. Lock this version without reviewing it?', 'Lock anyway'))) return;
       if (!raHz(a.id).length || !scoreOf(a, 'res')) { if (!(await confirmBox('This assessment has no hazards or no rating with controls yet. Publish anyway?', 'Publish'))) return; }
       if (!(await confirmBox(`Publish the working copy as version ${nextVer(a)}? Staff at the site will see it and be asked to sign.`, 'Publish'))) return;
       if (a.status === 'Draft') await upd('assessments', a.id, { status: 'Active' });
@@ -1226,6 +1251,8 @@ export async function adminClick(e, b) {
     }
     case 'lockVer': {
       const note = $('#pub-note').value.trim();
+      if (raUnconfirmed(a.id)) return toast(`Confirm the ${raUnconfirmed(a.id)} template control(s) first (Hazards and controls)`, true);
+      if (raTplInfo(a)?.behind && !(await confirmBox('A newer template version is waiting. Lock this version without reviewing it?', 'Lock anyway'))) return;
       if (!raHz(a.id).length || !scoreOf(a, 'res')) { if (!(await confirmBox('This assessment has no hazards or no rating with controls yet. Lock it anyway?', 'Lock'))) return; }
       const { data, error } = await sb.rpc('lock_assessment', { aid: a.id, note: note || null });
       if (error) return toast(niceError(error), true);
@@ -1308,8 +1335,10 @@ export function adminField(el, isChange) {
   if (v === '' && (f.endsWith('_id') || el.type === 'date')) v = null;
   const patch = { [f]: v };
   if (t === 'actions' && f === 'status') patch.completed_on = v === 'Done' ? today() : null;
+  if (t === 'assessment_controls' && f === 'state' && byId(t, id)?.tpl_item_id) patch.confirmed = true;
   if (t === 'assessments' && f === 'client_id') { const s = liveSites(v)[0]; if (!s) { toast('That organisation has no open sites yet', true); window.__render(); return false; } patch.site_id = s.id; }
   if (t === 'assessments') patch.updated_at = nowIso();
+  if (t === 'assessment_controls' && patch.confirmed) { upd(t, id, patch).catch(() => {}); return true; }
   if (t === 'portal_invites' && f === 'role') {
     const inv = byId('portal_invites', id);
     if (v === 'manager') { Object.assign(patch, { unit_id: inv.unit_id || null, site_id: null }); setTimeout(() => mgrEditModal(id), 300); }
