@@ -6,7 +6,7 @@ import {
 } from './core.js';
 import { assessmentPDF, signOffsPDF, ctlScore, raScore, ctlLabel } from './pdf.js';
 import { photoStrip } from './photos.js';
-import { ccView, ccClick, ccTotals, ccAttention, fhrsChip, fhrsLow, fhrsRefreshStale, isSuper } from './compliance.js';
+import { ccView, ccClick, ccTotals, ccAttention, raTotals, fhrsChip, fhrsLow, fhrsRefreshStale, isSuper } from './compliance.js';
 import { svList, svView, svField, svClick, setSvQuery, FORMS } from './services.js';
 import { blView, blInvoiceView, blClick, canBill, billingCounts, loadBilling } from './billing.js';
 import { fdView, fdClick, foodCounts, loadFood } from './food.js';
@@ -285,7 +285,7 @@ export function adminView(r) {
     { k: 'dash', href: '', icon: 'dash', label: 'Dashboard' },
     { k: 'clients', href: 'clients', icon: 'clients', label: 'Organisations', c: rows('clients').length },
     { k: 'ras', href: 'ras', icon: 'ra', label: 'Risk assessments', c: live().length },
-    { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre', c: (() => { const t = ccTotals(rows('sites').filter(isOpen).map((x) => x.id)); return t.Expired + t['Due soon'] || ''; })() },
+    { k: 'compliance', href: 'compliance', icon: 'cert', label: 'Compliance centre', c: (() => { const ids = rows('sites').filter(isOpen).map((x) => x.id), t = ccTotals(ids), r = raTotals(ids); return t.Expired + t['Due soon'] + r['Review overdue'] + r['Review due soon'] || ''; })() },
     { k: 'services', href: 'services', icon: 'svc', label: 'Service jobs', c: rows('service_jobs').filter((j) => j.status === 'Draft').length || '' },
     { k: 'food', href: 'food', icon: 'food', label: 'Food safety plans', c: foodCounts().awaiting || '' },
     { k: 'topics', href: 'topics', icon: 'lib', label: 'Topic library', c: rows('topic_library').filter((t) => t.active).length },
@@ -318,7 +318,7 @@ export function adminView(r) {
   else if (p0 === 'site') { active = CO() ? 'sites' : 'clients'; title = 'Site'; body = vSite(p1, p2); }
   else if (p0 === 'ras') { active = 'ras'; title = 'Risk assessments'; body = vRAs(); }
   else if (p0 === 'ra') { active = 'ras'; title = 'Risk assessment'; body = vRA(p1, p2 || 'details'); }
-  else if (p0 === 'compliance') { active = 'compliance'; title = 'Compliance centre'; body = ccView(r, CO() ? { admin: false, base: 'compliance', siteDetails: true } : { admin: true, base: 'compliance', clientName: cName, clientFilter: S.ccClient, siteDetails: true }); }
+  else if (p0 === 'compliance') { active = 'compliance'; title = 'Compliance centre'; body = ccView(r, CO() ? { admin: false, base: 'compliance', siteDetails: true, builder: true } : { admin: true, base: 'compliance', clientName: cName, clientFilter: S.ccClient, siteDetails: true, builder: true }); }
   else if (p0 === 'services' && !CO()) { active = 'services'; title = 'Service jobs'; body = svList(); }
   else if (p0 === 'service') { active = CO() ? 'compliance' : 'services'; title = 'Service job'; body = svView(p1);
     // Superadmin only: delete an issued certificate (with a reason; see compliance.js). The button sits beside "Certificate PDF".
@@ -584,7 +584,7 @@ function topicOptions(sel, bt) {
   const sug = bt?.sector && g[bt.sector] ? og(`★ Suggested for ${bt.name}`, g[bt.sector]) : '';
   return sug + Object.keys(g).sort().filter((x) => !sug || x !== bt.sector).map((x) => og(`Topic library — ${x}`, g[x])).join('');
 }
-function newRAModal(clientId, topicId) {
+function newRAModal(clientId, topicId, siteId) {
   if (!rows('clients').length) return onboardModal();
   const cid = clientId || rows('clients')[0].id;
   openModal(`<h3>Create risk assessment</h3><div class="g2"><label class="full">Name<input id="nr-t" placeholder="e.g. In house maintenance"></label>
@@ -599,6 +599,7 @@ function newRAModal(clientId, topicId) {
   fromOpts();
   $('#nr-from').onchange = (e) => { const v = e.target.value; if (!$('#nr-t').value.trim() && v.startsWith('t:')) $('#nr-t').value = byId('topic_library', v.slice(2))?.title || ''; };
   if (topicId) $('#nr-t').value = byId('topic_library', topicId)?.title || '';
+  if (siteId && $('#nr-s').querySelector(`option[value="${siteId}"]`)) { $('#nr-s').value = siteId; fromOpts(); }
   $('#nr-c').onchange = (e) => { $('#nr-s').innerHTML = siteOrBrandOpts(e.target.value); fromOpts(); };
   $('#nr-s').onchange = fromOpts;
 }
@@ -1141,7 +1142,7 @@ export async function adminClick(e, b) {
       await refreshProfiles(); window.__render(); await sendInvite(row.id); return;
     }
     case 'delInvite': if (await confirmBox('Remove this person\'s portal access? Their past sign-offs are kept.', 'Remove access')) { await del('portal_invites', d.id).catch(() => {}); await refreshProfiles(); window.__render(); } return;
-    case 'newRA': return newRAModal(d.client, d.topic);
+    case 'newRA': return newRAModal(d.client, d.topic, d.site);
     case 'tEdit': return topicModal(d.id);
     case 'btEdit': return btModal();
     case 'btAdd': { const n = ($('#bt-new')?.value || '').trim(); if (!n) return toast('Type the business type', true);
