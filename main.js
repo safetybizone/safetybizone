@@ -5,6 +5,7 @@ import { loadPortal, portalView, portalClick, portalField } from './portal.js';
 import { fdMount } from './food.js';
 import { libClick, libField } from './library.js';
 import { setRtMe, rtClick, rtIsField, rtOnField } from './ratpl.js';
+import { aiClick } from './ai.js';
 
 let me = null, ready = false;
 const builder = () => me.role === 'admin' || me.role === 'client_admin'; // Safetybiz admins and company administrators use the builder
@@ -157,6 +158,7 @@ document.addEventListener('click', async (e) => {
   if (!me) return;
   if (b.dataset.act.startsWith('lb')) return libClick(e, b); // Template library (library.js)
   if (b.dataset.act.startsWith('rt')) return rtClick(e, b); // Risk assessment templates, COSHH, Substance register (ratpl.js)
+  if (b.dataset.act.startsWith('ai') && me.role === 'admin' && me.is_super) return aiClick(e, b); // Safetybiz AI (ai.js)
   if (useBuilder(b.dataset.act)) await adminClick(e, b); else await portalClick(e, b);
 });
 const onField = (e, isChange) => {

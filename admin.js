@@ -9,6 +9,7 @@ import { photoStrip } from './photos.js';
 import { ccView, ccClick, ccTotals, ccAttention, raTotals, fhrsChip, fhrsLow, fhrsRefreshStale, isSuper } from './compliance.js';
 import { svList, svView, svField, svClick, setSvQuery, FORMS } from './services.js';
 import { blView, blInvoiceView, blClick, canBill, billingCounts, loadBilling } from './billing.js';
+import { aiView, aiSummaryPanel } from './ai.js';
 import { fdView, fdClick, foodCounts, loadFood } from './food.js';
 import { libView, libCount, libLoad } from './library.js';
 import { tplTabs, tplHead, tTplDetails, tVersions, tIssued, tTplSites, rtRequiredPanel, rtReviewView, rtTemplateView, rtSubsView, rtSubView, raTplBanner, raTplMeta, ctlSrc, raUnconfirmed, coshhBlock, coshhAddModal, raTplInfo, kindTag } from './ratpl.js';
@@ -300,6 +301,7 @@ export function adminView(r) {
     { k: 'team', href: 'team', icon: 'team', label: 'Team and administrators' },
   ];
   if (BILL()) { const bc = billingCounts(); nav.splice(nav.length - 1, 0, { k: 'billing', href: 'billing', icon: 'bill', label: 'Billing', c: (bc.review || 0) + (bc.overdue || 0) || '' }); if (!p0 || p0 === 'billing') loadBilling().then(() => (!S.billNav && (S.billNav = 1) && window.__render())); }
+  if (SUPER()) nav.push({ k: 'ai', href: 'ai', icon: 'ai', label: 'Safetybiz AI' });
   if (!MGR() && !S.libNav) { S.libNav = 1; libLoad().then(() => window.__render()); }
   if (!MGR() && !S.foodNav) { S.foodNav = 1; loadFood().then(() => window.__render()); }
   if (MGR()) {
@@ -340,6 +342,7 @@ export function adminView(r) {
   else if (p0 === 'actions') { active = 'actions'; title = 'Actions'; body = vActions(); }
   else if (p0 === 'signoffs') { active = 'signoffs'; title = 'Sign-offs'; body = vSignoffs(); }
   else if (p0 === 'team') { active = 'team'; title = 'Team and administrators'; body = vTeam(); }
+  else if (p0 === 'ai' && SUPER()) { active = 'ai'; title = 'Safetybiz AI'; body = aiView(p1); }
   else body = vDash();
   const right = S.asCo ? `<span class="asbar">Viewing as <b>${esc(cName(S.asCo))}</b> — what their company administrator sees<button class="btn sm" data-act="exitAs">Exit</button></span>` : '';
   return shell({ nav, active, title, body, right, me: { group: CO() ? (byId('clients', myCo())?.name || 'COMPANY').toUpperCase() : 'RISK MANAGEMENT', name: S.me.full_name || S.me.email, sub: MGR() ? 'Manager' : CO() ? 'Company administrator' : SUPER() ? 'Superadmin' : 'Administrator' } });
@@ -442,7 +445,7 @@ function orgOverview(id) {
   const c = byId('clients', id), all = clientSites(id), live = all.filter(isOpen), ids = live.map((x) => x.id), cc = ccTotals(ids);
   const ras = rows('assessments').filter((a) => a.client_id === id && !a.is_template), acts = rows('actions').filter((x) => x.status !== 'Done' && actClient(x) === id);
   const tile = (n, l, href, al) => `<a class="stat${al && n ? ' alert' : ''}" href="${href}" style="text-decoration:none;color:inherit"><span>${l}</span><b>${n}</b></a>`;
-  return `${pendingNote(id)}<div class="stats">${tile(live.length, 'Sites', `#/client/${id}/sites`)}${tile(pendingSites(id).length, 'Pending setup', `#/client/${id}/sites`, 1)}${tile(entities(id).length, 'Legal entities', `#/client/${id}/entities`)}${tile(rows('portal_invites').filter((i) => i.client_id === id).length, 'People', `#/client/${id}/people`)}${tile(ras.filter((a) => !a.is_master).length, 'Risk assessments', '#/ras')}${tile(cc.Expired, 'Certificates expired', '#/compliance', 1)}${tile(cc['Due soon'], 'Certificates due in 30 days', '#/compliance', 1)}${tile(acts.length, 'Open actions', '#/actions')}</div>
+  return `${pendingNote(id)}${SUPER() ? aiSummaryPanel(id) : ''}<div class="stats" style="${SUPER() ? 'margin-top:16px' : ''}">${tile(live.length, 'Sites', `#/client/${id}/sites`)}${tile(pendingSites(id).length, 'Pending setup', `#/client/${id}/sites`, 1)}${tile(entities(id).length, 'Legal entities', `#/client/${id}/entities`)}${tile(rows('portal_invites').filter((i) => i.client_id === id).length, 'People', `#/client/${id}/people`)}${tile(ras.filter((a) => !a.is_master).length, 'Risk assessments', '#/ras')}${tile(cc.Expired, 'Certificates expired', '#/compliance', 1)}${tile(cc['Due soon'], 'Certificates due in 30 days', '#/compliance', 1)}${tile(acts.length, 'Open actions', '#/actions')}</div>
   <div class="panel"><h3 style="font-size:16px;margin-bottom:8px">Main contact</h3><p style="margin:0">${esc(c.contact_name || '—')}${c.contact_email ? ' · ' + esc(c.contact_email) : ''}${c.phone ? ' · ' + esc(c.phone) : ''}</p>${c.address ? `<p class="muted" style="margin:6px 0 0">${esc(c.address)}</p>` : ''}<p class="hint" style="margin:8px 0 0">Edit under <a href="#/client/${id}/settings">Settings</a>.</p></div>
   <div class="panel"><div class="sect"><h3>Risk assessments</h3></div>${ras.length ? raTable(ras) : '<p class="muted">None yet.</p>'}</div>`;
 }
